@@ -110,10 +110,37 @@
 		color: #12151d;
 	}
 	&--gyms .discovery-banner-image {
-		object-position: center 25%;
+		object-position: 58% 50%;
+		@media (min-width: 768px) and (max-width: 1199px) {
+			object-position: 68% 50%;
+		}
+		@media (max-width: 767px) {
+			object-position: 82% 50%;
+		}
 	}
 	&--trainers .discovery-banner-image {
-		object-position: center 12%;
+		object-position: 78% 25%;
+		@media (max-width: 767px) {
+			object-position: 100% 50%;
+			transform: scale(1.125);
+			transform-origin: right bottom;
+		}
+	}
+	&--trainers {
+		@media (max-width: 767px) {
+			overflow: hidden;
+		}
+	}
+	&--gyms::after,
+	&--trainers::after {
+		background: linear-gradient(0deg, rgba(128, 46, 31, 0.18), transparent 36%),
+			linear-gradient(
+				90deg,
+				rgba(18, 21, 29, 0.94),
+				rgba(18, 21, 29, 0.84) 52%,
+				rgba(18, 21, 29, 0.12) 78%,
+				rgba(18, 21, 29, 0.08)
+			);
 	}
 
 	@media (max-width: 767px) {
@@ -121,6 +148,11 @@
 		padding: 32px 20px;
 		&::after {
 			background: linear-gradient(0deg, rgba(128, 46, 31, 0.24), transparent 45%), rgba(18, 21, 29, 0.78);
+		}
+		&--gyms::after,
+		&--trainers::after {
+			background: linear-gradient(0deg, rgba(18, 21, 29, 0.9), rgba(18, 21, 29, 0.78) 55%, rgba(18, 21, 29, 0.3)),
+				linear-gradient(90deg, rgba(18, 21, 29, 0.55), rgba(18, 21, 29, 0.12));
 		}
 		.discovery-banner-title {
 			font-size: 34px;

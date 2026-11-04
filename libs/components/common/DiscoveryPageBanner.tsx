@@ -8,8 +8,8 @@ type DiscoveryBannerVariant = 'programs' | 'gyms' | 'trainers';
 
 const bannerImages: Record<DiscoveryBannerVariant, string> = {
 	programs: '/img/fiber/strength-dumbbells.webp',
-	gyms: '/img/fiber/pilates-studio.webp',
-	trainers: '/img/fiber/strength-lifting.webp',
+	gyms: '/img/discovery/gyms-interior.webp',
+	trainers: '/img/discovery/trainers-coaching.webp',
 };
 
 const bannerCopy = {
