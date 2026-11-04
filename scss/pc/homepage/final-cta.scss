@@ -6,8 +6,8 @@
 	align-items: center;
 	width: 100%;
 	min-width: 0;
-	min-height: clamp(440px, 38vw, 560px);
-	padding: 88px 32px 112px;
+	min-height: clamp(340px, 28vw, 420px);
+	padding: 56px 32px;
 	overflow: hidden;
 	background: #12151d;
 	color: #fff;
@@ -28,8 +28,7 @@
 		inset: 0;
 		z-index: -1;
 		pointer-events: none;
-		background: linear-gradient(0deg, #12151d, rgba(18, 21, 29, 0.94) 12%, transparent 70%),
-			linear-gradient(90deg, rgba(18, 21, 29, 0.96), rgba(18, 21, 29, 0.84) 48%, rgba(18, 21, 29, 0.18) 80%);
+		background: linear-gradient(90deg, rgba(18, 21, 29, 0.88), rgba(18, 21, 29, 0.62) 42%, transparent 76%);
 	}
 	.home-closing-image {
 		z-index: -2;
@@ -43,11 +42,29 @@
 		min-width: 0;
 		margin: 0 auto;
 	}
+	.home-closing-brand {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		margin: 0 0 16px;
+		color: #e0e3e8;
+		font-size: 11px;
+		font-weight: 600;
+		line-height: 1.5;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		&::before {
+			content: '';
+			width: 28px;
+			height: 2px;
+			background: #eb6753;
+		}
+	}
 	h2 {
 		max-width: 760px;
 		margin: 0;
 		font-family: inherit;
-		font-size: clamp(44px, 4.4vw, 64px);
+		font-size: clamp(36px, 3.6vw, 52px);
 		font-weight: 700;
 		line-height: 1.12;
 		letter-spacing: -0.035em;
@@ -62,7 +79,7 @@
 	}
 	.home-final-cta-description {
 		max-width: 47ch;
-		margin: 24px 0 0;
+		margin: 20px 0 0;
 		color: #c5c9d1;
 		font-size: 16px;
 		line-height: 1.75;
@@ -73,13 +90,12 @@
 	@media (max-width: 767px) {
 		align-items: flex-end;
 		min-height: 440px;
-		padding: 180px 20px 56px;
+		padding: 208px 20px 32px;
 		.home-closing-image {
 			object-position: 100% 50%;
 		}
 		&::after {
-			background: linear-gradient(0deg, #12151d, rgba(18, 21, 29, 0.92) 30%, rgba(18, 21, 29, 0.18)),
-				linear-gradient(90deg, rgba(18, 21, 29, 0.25), rgba(18, 21, 29, 0.1));
+			background: linear-gradient(0deg, rgba(18, 21, 29, 0.96), rgba(18, 21, 29, 0.88) 42%, rgba(18, 21, 29, 0.08) 80%);
 		}
 		h2 {
 			font-size: clamp(32px, 8.7vw, 40px);

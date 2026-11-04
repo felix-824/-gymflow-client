@@ -48,13 +48,15 @@ for (const width of [1440, 768, 390]) {
 		for (const wrap of ['pc-wrap', 'mobile-wrap']) {
 			const shell = document.querySelector('#' + wrap + ' .home-footer-shell');
 			const footer = window.getComputedStyle(shell.querySelector('.home-footer'));
-			assert.equal(window.getComputedStyle(shell).backgroundColor, 'rgb(18, 21, 29)');
-			assert.equal(footer.backgroundColor, 'rgb(18, 21, 29)');
-			assert.notEqual(footer.borderTopStyle, 'solid', 'Closing flows into Home Footer without a second surface divider');
+			assert.equal(window.getComputedStyle(shell).backgroundColor, footer.backgroundColor);
+			assert.notEqual(footer.backgroundColor, window.getComputedStyle(document.querySelector('.home-final-cta')).backgroundColor,
+				'Footer has a distinct solid surface after the photograph');
+			assert.equal(footer.borderTopStyle, 'solid', 'Closing ends at a visible Footer boundary');
+			assert.equal(footer.borderTopWidth, '1px');
 		}
 		assert.equal(color(window.getComputedStyle(document.querySelector('.home-footer-bottom')).borderTopColor), color('#2b303a'));
 		assert.deepEqual(shared.map((element) => snapshot(window, element)), before);
-		console.log('PASS ' + width + 'px: continuous closing/Home Footer tone, retained copyright divider, unchanged shared variants');
+		console.log('PASS ' + width + 'px: separate solid Home Footer, restrained boundary, retained copyright divider, unchanged shared variants');
 	} finally {
 		dom.window.close();
 	}

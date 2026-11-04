@@ -37,6 +37,7 @@ const FinalCta = () => {
 			/>
 			<div className="home-final-cta-inner">
 				<header className="home-final-cta-heading">
+					<p className="home-closing-brand">GymFlow</p>
 					<h2 id="home-final-cta-title">
 						<span>{copy.first}</span>
 						<span className="home-closing-emphasis">{copy.second}</span>
