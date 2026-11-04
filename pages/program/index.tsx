@@ -19,6 +19,7 @@ import {
 	useMediaQuery,
 } from '@mui/material';
 import ProgramCard from '../../libs/components/program/ProgramCard';
+import DiscoveryPageBanner from '../../libs/components/common/DiscoveryPageBanner';
 import withLayoutBasic from '../../libs/components/layout/LayoutBasic';
 import { DiscoveryFilter } from '../../libs/components/program/Filter';
 import { ProgramCategory, ProgramLocation, ProgramType } from '../../libs/enums/program.enum';
@@ -288,6 +289,7 @@ const ProgramList: NextPage = ({ initialInput, ...props }: any) => {
 
 	return (
 		<div id="program-list-page" style={{ position: 'relative' }}>
+			<DiscoveryPageBanner variant="programs" />
 			<Box component={'section'} className={'discovery-search-section'} aria-labelledby={'program-discovery-title'}>
 				<div className={'container'}>
 					<Typography component={'h1'} id={'program-discovery-title'}>

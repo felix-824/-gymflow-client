@@ -1,0 +1,149 @@
+.discovery-page-banner {
+	position: relative;
+	isolation: isolate;
+	display: flex;
+	align-items: center;
+	flex-shrink: 0;
+	min-width: 0;
+	min-height: clamp(340px, 27vw, 390px);
+	padding: 48px 32px;
+	background: #12151d;
+	color: #fff;
+	font-family: 'Plus Jakarta Sans', sans-serif;
+	box-sizing: border-box;
+
+	&::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		z-index: -1;
+		background: linear-gradient(0deg, rgba(128, 46, 31, 0.24), transparent 36%),
+			linear-gradient(90deg, rgba(18, 21, 29, 0.94), rgba(18, 21, 29, 0.8) 48%, rgba(18, 21, 29, 0.4));
+		pointer-events: none;
+	}
+	.discovery-banner-image {
+		z-index: -2;
+		object-fit: cover;
+		object-position: center 10%;
+	}
+	.discovery-banner-inner {
+		width: 100%;
+		max-width: 1280px;
+		margin: 0 auto;
+		min-width: 0;
+	}
+	.discovery-banner-label {
+		font-family: 'Plus Jakarta Sans', sans-serif;
+		margin: 0 0 12px;
+		color: #ffac9d;
+		font-size: 12px;
+		font-weight: 700;
+		line-height: 1.5;
+		letter-spacing: 0.1em;
+		text-transform: uppercase;
+	}
+	.discovery-banner-title {
+		font-family: 'Plus Jakarta Sans', sans-serif;
+		max-width: 20ch;
+		margin: 0;
+		font-size: clamp(36px, 4vw, 56px);
+		font-weight: 700;
+		line-height: 1.12;
+		letter-spacing: -0.03em;
+		text-wrap: balance;
+		overflow-wrap: anywhere;
+	}
+	.discovery-banner-description {
+		font-family: 'Plus Jakarta Sans', sans-serif;
+		max-width: 55ch;
+		margin: 16px 0 0;
+		color: #ece5e3;
+		font-size: 16px;
+		line-height: 1.65;
+	}
+	.discovery-banner-breadcrumb {
+		margin-top: 24px;
+		font-size: 13px;
+		line-height: 1.5;
+		ol {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 8px;
+			padding: 0;
+			margin: 0;
+			list-style: none;
+		}
+		li {
+			display: inline-flex;
+			align-items: center;
+			gap: 8px;
+			min-width: 0;
+		}
+		svg {
+			width: 16px;
+			height: 16px;
+			flex-shrink: 0;
+			color: #ffac9d;
+		}
+		span {
+			overflow-wrap: anywhere;
+		}
+		a {
+			display: inline-flex;
+			align-items: center;
+			min-height: 44px;
+			color: #ece5e3;
+			text-decoration: underline;
+			text-underline-offset: 4px;
+			&:hover {
+				color: #ffac9d;
+			}
+			&:focus-visible {
+				outline: 2px solid #ffac9d;
+				outline-offset: 4px;
+				border-radius: 2px;
+			}
+		}
+	}
+	::selection {
+		background: #eb6753;
+		color: #12151d;
+	}
+	&--gyms .discovery-banner-image {
+		object-position: center 25%;
+	}
+	&--trainers .discovery-banner-image {
+		object-position: center 12%;
+	}
+
+	@media (max-width: 767px) {
+		min-height: 320px;
+		padding: 32px 20px;
+		&::after {
+			background: linear-gradient(0deg, rgba(128, 46, 31, 0.24), transparent 45%), rgba(18, 21, 29, 0.78);
+		}
+		.discovery-banner-title {
+			font-size: 34px;
+		}
+		.discovery-banner-description {
+			margin-top: 12px;
+			font-size: 14px;
+			line-height: 1.6;
+		}
+		.discovery-banner-breadcrumb {
+			margin-top: 16px;
+		}
+	}
+}
+
+// Full bleed inside the existing Trainer page gutters; preserve the content's original padding.
+#pc-wrap.trainer-discovery-layout .trainer-list-page > .discovery-page-banner--trainers {
+	margin: -40px -32px 40px;
+	@media (min-width: 768px) and (max-width: 1199px) {
+		margin-top: -62px;
+		margin-bottom: 62px;
+	}
+	@media (max-width: 767px) {
+		margin: -24px -16px 24px;
+	}
+}

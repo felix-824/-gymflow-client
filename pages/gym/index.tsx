@@ -13,6 +13,7 @@ import { useTranslation } from 'next-i18next';
 import { serverSideTranslations } from 'next-i18next/serverSideTranslations';
 import withLayoutBasic from '../../libs/components/layout/LayoutBasic';
 import GymCard, { GymCatalogItem } from '../../libs/components/gym/GymCard';
+import DiscoveryPageBanner from '../../libs/components/common/DiscoveryPageBanner';
 import GymFilters from '../../libs/components/gym/GymFilters';
 import { GET_GYMS } from '../../apollo/user/query';
 import { Direction } from '../../libs/enums/common.enum';
@@ -101,6 +102,7 @@ const GymCatalog: NextPage = () => {
 			<Head>
 				<title>{t('catalog.title')} | GymFlow</title>
 			</Head>
+			<DiscoveryPageBanner variant="gyms" />
 			<div id="gym-catalog-page">
 				<div className="gym-catalog-container">
 					<header className="gym-catalog-intro">

@@ -9,6 +9,7 @@ import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
 import PeopleOutlineRoundedIcon from '@mui/icons-material/PeopleOutlineRounded';
 import { useTranslation } from 'next-i18next';
 import TrainerCard from '../../libs/components/common/TrainerCard';
+import DiscoveryPageBanner from '../../libs/components/common/DiscoveryPageBanner';
 import { useRouter } from 'next/router';
 import { readTrainersInquiry } from '../../libs/program';
 import { serverSideTranslations } from 'next-i18next/serverSideTranslations';
@@ -177,6 +178,7 @@ const TrainerList: NextPage = ({ initialInput }: any) => {
 					href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
 				/>
 			</Head>
+			<DiscoveryPageBanner variant="trainers" />
 			<Stack className={'trainer-discovery-container'}>
 				<header className={'trainer-discovery-intro'}>
 					<h1 id={'trainer-discovery-title'}>{t('Trainer discovery.Title')}</h1>
