@@ -50,6 +50,7 @@ function checkTabletGeometry(headers) {
 }
 function loadTs(file, mocks = {}, cache = new Map()) {
 	file = path.resolve(base, file);
+	if (file.endsWith('.json')) return JSON.parse(fs.readFileSync(file, 'utf8'));
 	if (cache.has(file)) return cache.get(file);
 	const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
 		fileName: file,
@@ -62,7 +63,7 @@ function loadTs(file, mocks = {}, cache = new Map()) {
 		if (name.startsWith('swiper/css')) return {};
 		if (name.startsWith('.')) {
 			const resolved = path.resolve(path.dirname(file), name);
-			return loadTs(fs.existsSync(resolved + '.ts') ? resolved + '.ts' : resolved + '.tsx', mocks, cache);
+			return loadTs(fs.existsSync(resolved) ? resolved : fs.existsSync(resolved + '.ts') ? resolved + '.ts' : resolved + '.tsx', mocks, cache);
 		}
 		return require(name);
 	};

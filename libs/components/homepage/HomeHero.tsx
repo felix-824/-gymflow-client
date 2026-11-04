@@ -1,20 +1,20 @@
 import React from 'react';
-import Image from 'next/image';
 import Link from 'next/link';
 import { useTranslation } from 'next-i18next';
 import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded';
+import HomeHeroMedia, { HomeHeroVideoSource } from './HomeHeroMedia';
 
-const HomeHero = () => {
+const HomeHero = ({ videoSources }: { videoSources?: readonly HomeHeroVideoSource[] }) => {
 	const { t } = useTranslation('common');
+	const title = t('Home hero.Title');
 
 	return (
 		<section className="home-hero" aria-labelledby="home-hero-title">
-			<div className="home-hero-photo" aria-hidden={true}>
-				<Image src="/img/fiber/strength-barbell.webp" alt="" fill priority sizes="(max-width: 767px) 100vw, 66vw" />
-			</div>
+			<HomeHeroMedia sources={videoSources} />
 			<div className="home-hero-inner">
 				<div className="home-hero-copy">
-					<h1 id="home-hero-title">{t('Home hero.Title')}</h1>
+					<h1 id="home-hero-title">{title === 'Find your stronger self.'
+						? <><span>Find your</span>{' '}<span>stronger self.</span></> : title}</h1>
 					<p>{t('Home hero.Description')}</p>
 					<div className="home-hero-actions">
 						<Link href="/program" passHref className="home-hero-primary">
