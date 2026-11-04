@@ -7,7 +7,7 @@ import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
 type DiscoveryBannerVariant = 'programs' | 'gyms' | 'trainers';
 
 const bannerImages: Record<DiscoveryBannerVariant, string> = {
-	programs: '/img/fiber/strength-dumbbells.webp',
+	programs: '/img/discovery/programs-training.webp',
 	gyms: '/img/discovery/gyms-interior.webp',
 	trainers: '/img/discovery/trainers-coaching.webp',
 };

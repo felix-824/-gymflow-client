@@ -98,7 +98,7 @@ async function main() {
 			assert.equal(last().page, 1); assert.equal(last().sort, 'createdAt');
 			assert.equal(navigations.at(-1).options.scroll, false);
 			pass(route + ' search waits for Submit, resets page, and preserves sorting and scroll:false');
-			await wait(() => [...document.querySelectorAll('.MuiPagination-root button')].some((node) => node.textContent === '3'));
+			await wait(() => [...document.querySelectorAll('.MuiPagination-root button')].some((node) => node.textContent === '3' && !node.disabled));
 			click([...document.querySelectorAll('.MuiPagination-root button')].find((node) => node.textContent === '3'));
 			await wait(() => last().page === 3);
 			assert.equal(last().search.text, 'new search');

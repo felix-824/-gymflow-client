@@ -109,6 +109,12 @@
 		background: #eb6753;
 		color: #12151d;
 	}
+	&--programs .discovery-banner-image {
+		object-position: center 50%;
+		@media (max-width: 767px) {
+			object-position: 80% 50%;
+		}
+	}
 	&--gyms .discovery-banner-image {
 		object-position: 58% 50%;
 		@media (min-width: 768px) and (max-width: 1199px) {
@@ -131,6 +137,7 @@
 			overflow: hidden;
 		}
 	}
+	&--programs::after,
 	&--gyms::after,
 	&--trainers::after {
 		background: linear-gradient(0deg, rgba(128, 46, 31, 0.18), transparent 36%),
@@ -149,6 +156,7 @@
 		&::after {
 			background: linear-gradient(0deg, rgba(128, 46, 31, 0.24), transparent 45%), rgba(18, 21, 29, 0.78);
 		}
+		&--programs::after,
 		&--gyms::after,
 		&--trainers::after {
 			background: linear-gradient(0deg, rgba(18, 21, 29, 0.9), rgba(18, 21, 29, 0.78) 55%, rgba(18, 21, 29, 0.3)),

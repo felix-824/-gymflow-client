@@ -1,0 +1,19 @@
+# Programs cinematic banner — FD-1D
+
+Created November 5, 2026 with the built-in OpenAI `image_gen` tool. This is an AI-generated decorative training scene, not a photograph of an actual GymFlow member, trainer or facility. No stock-source license is represented. No third-party URL is requested at runtime.
+
+The existing local raster inventory was checked first. Wide legacy images depict real estate/cities; the existing fitness photographs have centered subjects, portrait framing or limited environmental context. The wide Gyms/Trainers assets serve different identities and remain unchanged. This dedicated scene supplies a small athlete performing a kettlebell goblet squat on the right, quiet left space and visible equipment/room depth.
+
+- Final local asset: `public/img/discovery/programs-training.webp`
+- Original PNG: `C:/Users/lenovo/.codex/generated_images/01a1a0b2-3a91-79d3-af4c-16f178920943/exec-dbec14d7-8242-4db9-8828-90f0a61658be.png`
+- Original dimensions: 2172 × 724 (3:1), 2,320,280 bytes
+- Final dimensions: 2172 × 724 (unchanged), 143,292 bytes
+- Encoding: existing Sharp dependency, WebP quality 82, effort 6; no resampling, crop, stretching or upscaling
+- Original SHA-256: `2B3FA3AC55298408C0E94C6E6B8E1D8BB2C6482138E77CF89B285BB56077C725`
+- WebP SHA-256: `A37C68FB2BF4F7A1C972F2A7AFC816CDD9E24E0F422FAE29BEB7D0FBEFE82230`
+
+Desktop/tablet display uses `cover` centered vertically, retaining head, hands, kettlebell, squat stance and gym depth. Mobile selects the right side at `80% 50%`, keeping the athlete to the right of the copy without transform/extra zoom. Only Programs joins the existing discovery-family overlay rules; Gyms/Trainers presentation remains unchanged. HTML carries all meaning; the image has empty alt text and adds no focus target. Human visual approval remains pending.
+
+## Exact generation prompt
+
+Use case: photorealistic-natural. Asset type: project-bound GymFlow public Programs cinematic banner background photograph, not a website mockup. Create ONE genuinely panoramic landscape image, approximately 3:1, ideally 2304 x 768 or similar high-resolution wide dimensions. Scene: premium modern strength and functional training gym, charcoal rubber floor, graphite walls, neat strength racks and cable equipment receding into real architectural depth, restrained warm amber lighting compatible with coral accents, natural photographic material texture. Subject: ONE ordinary athletic adult woman in plain charcoal training clothes performing a controlled kettlebell goblet squat, three-quarter side view, focused on her exercise rather than the camera, both hands naturally gripping one kettlebell at chest height, believable anatomy and exercise form. Composition is critical: camera several meters away, wide environmental editorial photograph; athlete occupies only about 15 percent of total image width, positioned between 74 and 89 percent across the panorama. Her head, hands, kettlebell and bent-knee training action must be clearly visible in a compact central vertical band with generous room above her head and around her body, no oversized face or body. Leftmost 50 percent is a quiet darker gym wall and subtle floor reserved for existing HTML white headline and description. Center transitions into visible gym equipment and room depth; action is center-right/right. Preserve a usable right-side mobile crop without losing the athlete's face. Sophisticated candid training session suggesting structured workouts, not an aggressive bodybuilding poster or fashion pose. Photograph should already be well composed as a horizontal header before CSS overlays; do not bake a black wash into the right action area. No text, lettering, logo, watermark, UI, border, collage, decorative wave, fake statistics, or extra people. Sharp realistic image suitable for an optimized local WebP. Save the generated original in the standard generated-images location.
