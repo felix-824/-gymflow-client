@@ -1,8 +1,14 @@
 .home-page .home-final-cta {
 	box-sizing: border-box;
+	position: relative;
+	isolation: isolate;
+	display: flex;
+	align-items: center;
 	width: 100%;
 	min-width: 0;
-	padding: 104px 32px 112px;
+	min-height: clamp(440px, 38vw, 560px);
+	padding: 88px 32px 112px;
+	overflow: hidden;
 	background: #12151d;
 	color: #fff;
 	font-family: 'Poppins', sans-serif;
@@ -16,132 +22,71 @@
 		background: #eb6753;
 		color: #12151d;
 	}
-
+	&::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		z-index: -1;
+		pointer-events: none;
+		background: linear-gradient(0deg, #12151d, rgba(18, 21, 29, 0.94) 12%, transparent 70%),
+			linear-gradient(90deg, rgba(18, 21, 29, 0.96), rgba(18, 21, 29, 0.84) 48%, rgba(18, 21, 29, 0.18) 80%);
+	}
+	.home-closing-image {
+		z-index: -2;
+		object-fit: cover;
+		object-position: 78% 25%;
+	}
 	.home-final-cta-inner {
-		display: grid;
-		grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-		align-items: end;
-		gap: 80px;
+		position: relative;
 		width: 100%;
 		max-width: 1280px;
 		min-width: 0;
 		margin: 0 auto;
 	}
-	.home-final-cta-heading,
-	.home-final-cta-discovery {
-		min-width: 0;
-	}
-	.home-final-cta-eyebrow {
-		margin: 0 0 24px;
-		color: #eb6753;
-		font-size: 12px;
-		font-weight: 600;
-		line-height: 1.5;
-		letter-spacing: 0.12em;
-		text-transform: uppercase;
-	}
 	h2 {
-		max-width: 720px;
+		max-width: 760px;
 		margin: 0;
-		font-size: clamp(40px, 4.5vw, 64px);
+		font-family: inherit;
+		font-size: clamp(44px, 4.4vw, 64px);
 		font-weight: 700;
-		line-height: 1.1;
-		letter-spacing: -0.04em;
+		line-height: 1.12;
+		letter-spacing: -0.035em;
 		overflow-wrap: anywhere;
 		text-wrap: balance;
+		span {
+			display: block;
+		}
+	}
+	.home-closing-emphasis {
+		color: #eb6753;
 	}
 	.home-final-cta-description {
-		max-width: 400px;
-		margin: 0 0 28px;
-		color: #b8bdc7;
+		max-width: 47ch;
+		margin: 24px 0 0;
+		color: #c5c9d1;
 		font-size: 16px;
-		line-height: 1.7;
+		line-height: 1.75;
 	}
-	.home-final-cta-actions {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 12px;
-	}
-	a {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		gap: 12px;
-		min-height: 52px;
-		max-width: 100%;
-		padding: 14px 22px;
-		border: 1px solid transparent;
-		border-radius: 8px;
-		font-size: 14px;
-		font-weight: 600;
-		line-height: 1.5;
-		text-decoration: none;
-		white-space: normal;
-		overflow-wrap: anywhere;
-		transition: background-color 160ms ease-out, border-color 160ms ease-out;
-		svg {
-			width: 19px;
-			height: 19px;
-			flex-shrink: 0;
-		}
-		&:focus-visible {
-			outline: 2px solid #eb6753;
-			outline-offset: 4px;
-		}
-	}
-	.home-final-cta-primary {
-		background: #eb6753;
-		color: #12151d;
-		&:hover {
-			background: #ff8976;
-		}
-	}
-	.home-final-cta-secondary {
-		border-color: #525865;
-		color: #fff;
-		&:hover {
-			border-color: #b8bdc7;
-			background: #242832;
-		}
-	}
-
 	@media (max-width: 1023px) {
-		padding: 80px 24px;
-		.home-final-cta-inner {
-			grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-			gap: 40px;
-		}
+		padding-inline: 24px;
 	}
 	@media (max-width: 767px) {
-		padding: 56px 20px 60px;
-		.home-final-cta-inner {
-			grid-template-columns: minmax(0, 1fr);
-			gap: 24px;
+		align-items: flex-end;
+		min-height: 440px;
+		padding: 180px 20px 56px;
+		.home-closing-image {
+			object-position: 100% 50%;
 		}
-		.home-final-cta-eyebrow {
-			margin-bottom: 18px;
+		&::after {
+			background: linear-gradient(0deg, #12151d, rgba(18, 21, 29, 0.92) 30%, rgba(18, 21, 29, 0.18)),
+				linear-gradient(90deg, rgba(18, 21, 29, 0.25), rgba(18, 21, 29, 0.1));
 		}
 		h2 {
-			font-size: 38px;
-			line-height: 1.12;
+			font-size: clamp(32px, 8.7vw, 40px);
 		}
 		.home-final-cta-description {
-			margin-bottom: 24px;
+			margin-top: 20px;
 			font-size: 14px;
-		}
-		.home-final-cta-actions {
-			flex-direction: column;
-			gap: 12px;
-		}
-		a {
-			width: 100%;
-			min-height: 50px;
-			padding: 13px 20px;
-		}
-	}
-	@media (prefers-reduced-motion: reduce) {
-		a {
-			transition: none;
 		}
 	}
 }

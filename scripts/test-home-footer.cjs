@@ -48,15 +48,13 @@ for (const width of [1440, 768, 390]) {
 		for (const wrap of ['pc-wrap', 'mobile-wrap']) {
 			const shell = document.querySelector('#' + wrap + ' .home-footer-shell');
 			const footer = window.getComputedStyle(shell.querySelector('.home-footer'));
-			assert.equal(window.getComputedStyle(shell).backgroundColor, 'rgb(24, 26, 32)');
-			assert.equal(footer.backgroundColor, 'rgb(24, 26, 32)');
-			assert.equal(color(footer.borderTopColor), color('#3a414e'));
-			assert.equal(footer.borderTopWidth, '1px');
-			assert.equal(footer.borderTopStyle, 'solid');
+			assert.equal(window.getComputedStyle(shell).backgroundColor, 'rgb(18, 21, 29)');
+			assert.equal(footer.backgroundColor, 'rgb(18, 21, 29)');
+			assert.notEqual(footer.borderTopStyle, 'solid', 'Closing flows into Home Footer without a second surface divider');
 		}
 		assert.equal(color(window.getComputedStyle(document.querySelector('.home-footer-bottom')).borderTopColor), color('#2b303a'));
 		assert.deepEqual(shared.map((element) => snapshot(window, element)), before);
-		console.log('PASS ' + width + 'px: distinct CTA/Home surfaces, approved 1px border, unchanged copyright and shared variants');
+		console.log('PASS ' + width + 'px: continuous closing/Home Footer tone, retained copyright divider, unchanged shared variants');
 	} finally {
 		dom.window.close();
 	}

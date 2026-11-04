@@ -2,7 +2,7 @@
 	box-sizing: border-box;
 	width: 100%;
 	min-width: 0;
-	padding: 104px 32px 84px;
+	padding: 104px 32px 104px;
 	background: #f7f8fa;
 	color: #17191f;
 	font-family: 'Poppins', sans-serif;
@@ -242,7 +242,7 @@
 		}
 	}
 	@media (max-width: 767px) {
-		padding: 64px 20px;
+		padding: 64px 20px 80px;
 		.home-community-header {
 			display: block;
 		}
