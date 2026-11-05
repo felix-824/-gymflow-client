@@ -24,7 +24,13 @@
 	.discovery-banner-image {
 		z-index: -2;
 		object-fit: cover;
-		object-position: center 10%;
+		object-position: 58% 50%;
+		@media (min-width: 768px) and (max-width: 1199px) {
+			object-position: 68% 50%;
+		}
+		@media (max-width: 767px) {
+			object-position: 82% 50%;
+		}
 	}
 	.discovery-banner-inner {
 		width: 100%;
@@ -108,34 +114,6 @@
 	::selection {
 		background: #eb6753;
 		color: #12151d;
-	}
-	&--programs .discovery-banner-image {
-		object-position: center 50%;
-		@media (max-width: 767px) {
-			object-position: 80% 50%;
-		}
-	}
-	&--gyms .discovery-banner-image {
-		object-position: 58% 50%;
-		@media (min-width: 768px) and (max-width: 1199px) {
-			object-position: 68% 50%;
-		}
-		@media (max-width: 767px) {
-			object-position: 82% 50%;
-		}
-	}
-	&--trainers .discovery-banner-image {
-		object-position: 78% 25%;
-		@media (max-width: 767px) {
-			object-position: 100% 50%;
-			transform: scale(1.125);
-			transform-origin: right bottom;
-		}
-	}
-	&--trainers {
-		@media (max-width: 767px) {
-			overflow: hidden;
-		}
 	}
 	&--programs::after,
 	&--gyms::after,

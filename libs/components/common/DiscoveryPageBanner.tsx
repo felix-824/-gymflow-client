@@ -6,11 +6,7 @@ import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
 
 type DiscoveryBannerVariant = 'programs' | 'gyms' | 'trainers';
 
-const bannerImages: Record<DiscoveryBannerVariant, string> = {
-	programs: '/img/discovery/programs-training.webp',
-	gyms: '/img/discovery/gyms-interior.webp',
-	trainers: '/img/discovery/trainers-coaching.webp',
-};
+const bannerImage = '/img/discovery/gyms-interior.webp';
 
 const bannerCopy = {
 	en: {
@@ -80,7 +76,7 @@ const DiscoveryPageBanner = ({ variant }: { variant: DiscoveryBannerVariant }) =
 
 	return (
 		<div className={`discovery-page-banner discovery-page-banner--${variant}`}>
-			<Image className="discovery-banner-image" src={bannerImages[variant]} alt="" fill priority sizes="100vw" />
+			<Image className="discovery-banner-image" src={bannerImage} alt="" fill priority sizes="100vw" />
 			<div className="discovery-banner-inner">
 				<p className="discovery-banner-label">{content.label}</p>
 				{/* The existing listing keeps its single h1 and section heading hierarchy. */}
