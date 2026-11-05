@@ -43,10 +43,12 @@ async function main() {
 	try {
 		await render();
 		assert.equal(document.querySelectorAll('h1').length, 1); assert.equal(document.querySelector('h1').textContent, copy['Home hero'].Title);
-		assert.equal(document.querySelector('.home-hero-copy p').textContent, copy['Home hero'].Description);
+		assert.equal(document.querySelector('.home-hero-copy p').textContent, 'Discover exceptional gyms, expert trainers, and programs designed around your goals.');
+		assert.deepEqual([...document.querySelectorAll('h1 span')].map(span => span.textContent), ['Find your', 'stronger self.']);
+		assert.deepEqual([...document.querySelectorAll('.home-hero-actions a')].map(a => a.textContent), ['Explore Programs', 'Find Trainers']);
 		assert.deepEqual([...document.querySelectorAll('.home-hero-actions a')].map(a => a.getAttribute('href')), ['/program','/trainer']);
 		assert.equal(poster().getAttribute('src'), '/img/fiber/strength-barbell.webp'); assert.equal(poster().alt, '');
-		assert(!document.querySelector('video, source, .home-hero-motion-control, form')); assert.equal(plays, 0);
+		assert(!document.querySelector('video, source, button, form')); assert.equal(plays, 0);
 		pass('Default hero preserves heading/copy/CTA routes and poster with no video element or media request');
 		for (const [label, w, motion, saver, speed] of [
 			['390px mobile',390,false,false,'4g'], ['tablet',768,false,false,'4g'],
@@ -59,25 +61,25 @@ async function main() {
 		}
 		width = 1440; reduced = false; connection.saveData = false; connection.effectiveType = '4g'; await change();
 		let video = document.querySelector('video'); assert(video); assert(video.muted && video.autoplay && video.loop && video.playsInline);
+		assert.equal(video.getAttribute('poster'), '/video/home-hero-6388432-poster.webp');
+		assert.equal(document.querySelector('picture source').getAttribute('srcset'), video.getAttribute('poster'));
 		assert.equal(video.controls, false); assert.equal(video.tabIndex, -1); assert.equal(video.getAttribute('aria-hidden'), 'true'); assert.equal(video.preload, 'none');
 		assert.deepEqual([...video.querySelectorAll('source')].map(source => source.getAttribute('src')), sources.map(source => source.src));
-		assert(poster()); assert(!document.querySelector('.home-hero-motion-control'));
+		assert(poster()); assert(!document.querySelector('button'));
 		pass('Eligible desktop loads local muted inline looping media behind an always-mounted poster, with no native controls');
 		await act(async () => { video.dispatchEvent(new window.Event('playing')); });
 		assert(video.classList.contains('is-ready'));
-		await act(async () => { document.querySelector('.home-hero-motion-control').click(); });
-		assert(pauses > 0); assert.equal(document.querySelector('.home-hero-motion-control').getAttribute('aria-label'), 'Play background video');
-		const beforePlay = plays; await act(async () => { document.querySelector('.home-hero-motion-control').click(); }); assert(plays > beforePlay);
-		pass('Accessible native button pauses/resumes optional motion without altering CTA navigation');
-		const beforePause = pauses; reduced = true; await change(); assert(!document.querySelector('video, source, .home-hero-motion-control')); assert(pauses > beforePause);
-		pass('Enabling reduced motion during playback pauses and removes the video and its controls');
+		assert(!document.querySelector('button, [role="button"], [title]'));
+		pass('Playing decorative media introduces no button, tooltip or playback UI');
+		const beforePause = pauses; reduced = true; await change(); assert(!document.querySelector('video, source, button')); assert(pauses > beforePause);
+		pass('Enabling reduced motion during playback pauses and removes the video');
 		reduced = false; await change(); video = document.querySelector('video');
 		await act(async () => { video.dispatchEvent(new window.Event('error')); });
-		assert(!document.querySelector('video, .home-hero-motion-control')); assert(poster());
+		assert(!document.querySelector('video, button')); assert(poster());
 		pass('Unavailable/unsupported video gracefully retains the poster');
 		blocked = true;
 		await render({ videoSources: [{ src: '/video/another-hero.mp4', type: 'video/mp4' }] });
-		assert(!document.querySelector('video, .home-hero-motion-control')); assert(poster());
+		assert(!document.querySelector('video, button')); assert(poster());
 		pass('Rejected autoplay gracefully retains the poster without an unhandled rejection');
 	} finally {
 		await act(async () => root.unmount()); dom.window.close();

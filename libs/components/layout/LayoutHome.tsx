@@ -10,6 +10,8 @@ import 'swiper/css';
 import 'swiper/css/pagination';
 import 'swiper/css/navigation';
 
+const heroVideoSources = [{ src: '/video/home-hero-6388432-1080p.mp4', type: 'video/mp4' }] as const;
+
 const withLayoutMain = (Component: any) => {
 	return function HomeLayout(props: any) {
 		const device = useDeviceDetect();
@@ -28,7 +30,7 @@ const withLayoutMain = (Component: any) => {
 					<Stack id="mobile-wrap">
 						<Stack id={'top'} className="home-top-experience">
 							<ProgramsHeader />
-							<HomeHero />
+							<HomeHero videoSources={heroVideoSources} />
 						</Stack>
 
 						<Stack id={'main'}>
@@ -51,7 +53,7 @@ const withLayoutMain = (Component: any) => {
 					<Stack id="pc-wrap">
 						<Stack id={'top'} className="home-top-experience">
 							<ProgramsHeader />
-							<HomeHero />
+							<HomeHero videoSources={heroVideoSources} />
 						</Stack>
 
 						<Stack id={'main'}>
