@@ -9,6 +9,8 @@ import withLayoutBasic from '../../libs/components/layout/LayoutBasic';
 import MemberMenu from '../../libs/components/member/MemberMenu';
 import MemberPrograms from '../../libs/components/member/MemberPrograms';
 import MemberArticles from '../../libs/components/member/MemberArticles';
+import MemberFollowers from '../../libs/components/member/MemberFollowers';
+import MemberFollowings from '../../libs/components/member/MemberFollowings';
 import { GET_MEMBER } from '../../apollo/user/query';
 import { PublicMember } from '../../libs/types/member/member';
 import { MemberType } from '../../libs/enums/member.enum';
@@ -67,12 +69,8 @@ const MemberPage: NextPage = () => {
 						</nav>
 						{category === 'programs' && <MemberPrograms key={'programs:' + member._id} memberId={member._id} />}
 						{category === 'articles' && <MemberArticles key={'articles:' + member._id} memberId={member._id} />}
-						{(category === 'followers' || category === 'followings') && (
-							<section className="public-member-content" aria-labelledby="member-follow-title">
-								<h2 id="member-follow-title">{category === 'followers' ? 'Followers' : 'Following'}</h2>
-								<p className="public-member-state" role="status">This list is currently unavailable.</p>
-							</section>
-						)}
+						{category === 'followers' && <MemberFollowers memberId={member._id} embedded onChange={() => refetch({ input: member._id })} />}
+						{category === 'followings' && <MemberFollowings memberId={member._id} embedded onChange={() => refetch({ input: member._id })} />}
 					</>
 				)}
 			</div>

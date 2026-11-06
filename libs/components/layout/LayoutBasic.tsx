@@ -35,6 +35,7 @@ const withLayoutBasic = (Component: any) => {
 		const helpCenter = router.pathname === '/help';
 		const aboutPage = router.pathname === '/about';
 		const publicMember = router.pathname === '/member';
+		const memberFollows = router.pathname === '/mypage' && (router.query.category === 'followers' || router.query.category === 'followings');
 		const communityWrite = router.pathname === '/mypage' && (router.query.category === 'writeArticle' || router.query.category === 'editArticle');
 		const communityMyArticles = router.pathname === '/mypage' && router.query.category === 'myArticles';
 		const trainerSchedule = router.pathname === '/mypage' && router.query.category === 'trainerSchedule';
@@ -53,7 +54,7 @@ const withLayoutBasic = (Component: any) => {
 		const trainerApplication = router.pathname === '/mypage' && router.query.category === 'trainerApplication';
 		const theme = useTheme();
 		const programTheme = useMemo(() => {
-			if (router.pathname !== '/program' && !gymCatalog && !gymDetail && !helpCenter && !aboutPage && !publicMember && !communityDiscovery && !communityArticle && !communityWrite && !communityMyArticles && !myBookings && !userProfile && !userFavorites && !trainerReservations && !trainerDashboard && !trainerProfile && !trainerPrograms && !trainerProgramEditor && !trainerApplication) return theme;
+			if (router.pathname !== '/program' && !gymCatalog && !gymDetail && !helpCenter && !aboutPage && !publicMember && !memberFollows && !communityDiscovery && !communityArticle && !communityWrite && !communityMyArticles && !myBookings && !userProfile && !userFavorites && !trainerReservations && !trainerDashboard && !trainerProfile && !trainerPrograms && !trainerProgramEditor && !trainerApplication) return theme;
 			const fontFamily = "'Plus Jakarta Sans', sans-serif";
 			const typography = Object.fromEntries(
 				Object.entries(theme.typography).map(([variant, value]) => [
@@ -67,7 +68,7 @@ const withLayoutBasic = (Component: any) => {
 				},
 				typography: { ...typography, fontFamily },
 			});
-		}, [theme, router.pathname, gymCatalog, gymDetail, helpCenter, aboutPage, publicMember, communityDiscovery, communityArticle, communityWrite, communityMyArticles, myBookings, userProfile, userFavorites, trainerReservations, trainerDashboard, trainerProfile, trainerPrograms, trainerProgramEditor, trainerApplication]);
+		}, [theme, router.pathname, gymCatalog, gymDetail, helpCenter, aboutPage, publicMember, memberFollows, communityDiscovery, communityArticle, communityWrite, communityMyArticles, myBookings, userProfile, userFavorites, trainerReservations, trainerDashboard, trainerProfile, trainerPrograms, trainerProgramEditor, trainerApplication]);
 
 		const memoizedValues = useMemo(() => {
 			let title = '',
@@ -161,7 +162,7 @@ const withLayoutBasic = (Component: any) => {
 			);
 		}
 
-		if (router.pathname === '/program' || gymCatalog || gymDetail || helpCenter || aboutPage || publicMember || compactTrainer || trainerDetail || communityDiscovery || communityArticle || communityWrite || communityMyArticles || myBookings || userProfile || userFavorites || trainerApplication) {
+		if (router.pathname === '/program' || gymCatalog || gymDetail || helpCenter || aboutPage || publicMember || memberFollows || compactTrainer || trainerDetail || communityDiscovery || communityArticle || communityWrite || communityMyArticles || myBookings || userProfile || userFavorites || trainerApplication) {
 			return (
 				<ThemeProvider theme={programTheme}>
 					<Head>
@@ -174,7 +175,7 @@ const withLayoutBasic = (Component: any) => {
 					</Head>
 					<Stack
 						id="pc-wrap"
-						className={`program-discovery-layout${publicMember ? ' public-member-layout' : ''}${aboutPage ? ' about-layout' : ''}${gymCatalog ? ' gym-catalog-layout' : ''}${gymDetail ? ' gym-detail-layout' : ''}${helpCenter ? ' help-center-layout' : ''}${compactTrainer || trainerDetail ? ' trainer-discovery-layout' : ''}${
+						className={`program-discovery-layout${memberFollows ? ' people-account-layout' : ''}${publicMember ? ' public-member-layout' : ''}${aboutPage ? ' about-layout' : ''}${gymCatalog ? ' gym-catalog-layout' : ''}${gymDetail ? ' gym-detail-layout' : ''}${helpCenter ? ' help-center-layout' : ''}${compactTrainer || trainerDetail ? ' trainer-discovery-layout' : ''}${
 							trainerDetail ? ' trainer-detail-layout' : ''
 						}${device === 'mobile' || compactTrainer ? ' is-mobile' : ''}${communityDiscovery ? ' community-discovery-layout' : ''}${communityArticle ? ' community-article-layout' : ''}${communityWrite ? ' community-write-layout' : ''}${communityMyArticles ? ' community-my-articles-layout' : ''}${myBookings ? ' my-bookings-layout' : ''}${userProfile ? ' user-profile-layout' : ''}${userFavorites ? ' user-favorites-layout' : ''}`}
 					>

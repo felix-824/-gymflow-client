@@ -24,7 +24,7 @@ const { createRoot } = require('react-dom/client');
 const act = React.act || require('react-dom/test-utils').act;
 const mui = require('@mui/material');
 const base = path.resolve(__dirname, '..');
-let width = 1440, device = 'desktop', user = { _id: '', memberType: '', memberStatus: '' }, ready = true;
+let width = 1440, device = 'desktop', user = { _id: '', memberType: '', memberStatus: '' }, ready = true, authError = '', session = 'fixture-session';
 let responses = {}, queries = [], mutations = [], notices = [], replacements = [], refetches = [], checks = 0;
 const router = { pathname: '/member', query: {}, locale: 'en', isReady: true, replace: async (value) => { replacements.push(value); }, push: async () => {} };
 const operations = new Proxy({}, { get: (_, name) => name });
@@ -37,7 +37,7 @@ const mocks = {
 	'next-i18next/serverSideTranslations': { serverSideTranslations: async () => ({}) },
 	'@mui/material': { ...mui, useMediaQuery: () => width < 768 },
 	'@apollo/client': {
-		useReactiveVar: value => value === 'ready' ? ready : user,
+		useReactiveVar: value => value === 'ready' ? ready : value === 'authError' ? authError : user,
 		useQuery: (operation, options) => {
 			queries.push({ operation, options });
 			return { loading: false, refetch: async (variables) => { refetches.push({ operation, variables }); }, ...responses[operation] };
@@ -55,7 +55,8 @@ function load(file, overrides = {}, cache = new Map()) {
 	if (cache.has(file)) return cache.get(file);
 	if (file.endsWith('/apollo/user/query.ts') || file.endsWith('/apollo/user/mutation.ts')) return operations;
 	if (file.endsWith(path.normalize('apollo/user/query.ts')) || file.endsWith(path.normalize('apollo/user/mutation.ts'))) return operations;
-	if (file.endsWith(path.normalize('apollo/store.ts'))) return { userVar: 'user', authReadyVar: 'ready' };
+	if (file.endsWith(path.normalize('apollo/store.ts'))) return { userVar: Object.assign(() => user, { toString: () => 'user' }), authReadyVar: 'ready', authErrorVar: 'authError' };
+	if (file.endsWith(path.normalize('libs/auth')) || file.endsWith(path.normalize('libs/auth/index.ts'))) return { getAuthSessionId: () => session, updateUserInfo: async () => {} };
 	if (file.endsWith(path.normalize('libs/sweetAlert.ts'))) return { sweetErrorHandling: async error => notices.push(error.message), sweetTopSmallSuccessAlert: async message => notices.push(message) };
 	if (file.endsWith('.json')) return JSON.parse(fs.readFileSync(file, 'utf8'));
 	const module = { exports: {} }; cache.set(file, module.exports);
@@ -85,7 +86,7 @@ function reset(role = 'TRAINER', category) {
 	user = { _id: other, memberType: 'USER', memberStatus: 'ACTIVE' }; ready = true;
 	router.pathname = '/member'; router.isReady = true; router.query = { memberId: id, ...(category ? { category } : {}) };
 	queries = []; mutations = []; refetches = []; notices = []; replacements = [];
-	responses = { GET_MEMBER: { data: { getMember: { ...member, memberType: role } } }, GET_PROGRAMS: { data: { getPrograms: { list: [program], metaCounter: [{ total: 7 }] } } }, GET_BOARD_ARTICLES: { data: { getBoardArticles: { list: [article], metaCounter: [{ total: 8 }] } } } };
+	responses = { GET_MEMBER: { data: { getMember: { ...member, memberType: role } } }, GET_PROGRAMS: { data: { getPrograms: { list: [program], metaCounter: [{ total: 7 }] } } }, GET_BOARD_ARTICLES: { data: { getBoardArticles: { list: [article], metaCounter: [{ total: 8 }] } } }, GET_MEMBER_FOLLOWERS: { data: { getMemberFollowers: { list: [], metaCounter: [] } } }, GET_MEMBER_FOLLOWINGS: { data: { getMemberFollowings: { list: [], metaCounter: [] } } } };
 }
 function documentOf(Component = Page, props = {}) {
 	const d = new JSDOM(renderToStaticMarkup(React.createElement(Component, props)));
@@ -116,10 +117,12 @@ async function main() {
 	for (const category of ['followers', 'followings']) {
 		reset('USER', category); const doc = documentOf();
 		assert.equal(doc.querySelector('.public-member-tabs [aria-current]').getAttribute('href').includes(category), true);
-		assert(doc.body.textContent.includes('This list is currently unavailable.'));
-		assert.equal(queries.length, 1);
+		assert(doc.querySelector('.member-people'));
+		assert.equal(queries.length, 2);
+		const input = queries[1].options.variables.input;
+		assert.deepEqual(input.search, category === 'followers' ? { followingId: id } : { followerId: id });
 	}
-	pass('public follow routes retained without mounting FD-1H-B components/queries');
+	pass('public follow routes mount the shared direction-specific lists inside the approved shell');
 	for (const kind of ['loading', 'error', 'unavailable', 'missing', 'invalid']) {
 		reset();
 		if (kind === 'loading') responses.GET_MEMBER = { loading: true };
@@ -199,14 +202,14 @@ async function main() {
 	const originalLayout = load(layoutFile, { [path.resolve(base, layoutFile)]: headLayout }).default;
 	const content = () => React.createElement('div', null, 'Unchanged surface');
 	const entries = ['/program', '/program/detail', '/gym', '/gym/detail', '/trainer', '/trainer/detail', '/community', '/community/detail', '/help', '/account/join', '/about', '/cs'];
-	for (const category of [undefined, 'myProfile', 'myBookings', 'myFavorites', 'writeArticle', 'editArticle', 'myArticles', 'trainerApplication', 'trainerDashboard', 'myPrograms', 'addProgram', 'gymAccess', 'trainerReservations', 'trainerSchedule', 'recentlyVisited', 'followers', 'followings']) entries.push(['/mypage', category]);
+	for (const category of [undefined, 'myProfile', 'myBookings', 'myFavorites', 'writeArticle', 'editArticle', 'myArticles', 'trainerApplication', 'trainerDashboard', 'myPrograms', 'addProgram', 'gymAccess', 'trainerReservations', 'trainerSchedule', 'recentlyVisited']) entries.push(['/mypage', category]);
 	let comparisons = 0;
 	for (const role of ['', 'USER', 'TRAINER', 'ADMIN']) for (const entry of entries) for (width of [1440, 1024, 390]) {
 		user = { _id: role ? id : '', memberType: role, memberStatus: 'ACTIVE' }; device = width === 390 ? 'mobile' : 'desktop';
 		const [pathname, category] = Array.isArray(entry) ? entry : [entry, undefined]; router.pathname = pathname; router.query = category ? { category } : {};
 		assert.equal(renderToStaticMarkup(React.createElement(layout(content))), renderToStaticMarkup(React.createElement(originalLayout(content))), pathname + ' ' + category + ' ' + role + ' ' + width); comparisons++;
 	}
-	pass(comparisons + ' unrelated layout/role/viewport outputs unchanged, including My Page follow routes');
+	pass(comparisons + ' unrelated layout/role/viewport outputs unchanged, excluding the two intentional My Page follow routes');
 	console.log(checks + ' Public Member validation groups passed.');
 	console.log(knownSsrWarnings + ' expected MUI/JSDOM server-render useLayoutEffect warnings counted.');
 }

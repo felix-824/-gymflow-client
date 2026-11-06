@@ -11,7 +11,7 @@ import AddProgram from '../../libs/components/mypage/AddNewProgram';
 import MyProfile from '../../libs/components/mypage/MyProfile';
 import TrainerApplication from '../../libs/components/mypage/TrainerApplication';
 import MyArticles from '../../libs/components/mypage/MyArticles';
-import { useMutation, useReactiveVar } from '@apollo/client';
+import { useReactiveVar } from '@apollo/client';
 import { userVar, authReadyVar, authErrorVar } from '../../apollo/store';
 import MyMenu from '../../libs/components/mypage/MyMenu';
 import WriteArticle from '../../libs/components/mypage/WriteArticle';
@@ -28,14 +28,10 @@ import { getJwtToken, updateUserInfo } from '../../libs/auth';
 import { Button } from '@mui/material';
 import { i18n, useTranslation } from 'next-i18next';
 import Link from 'next/link';
-import MemberFollowers from '../../libs/components/member/MemberFollowers';
-import MemberFollowings from '../../libs/components/member/MemberFollowings';
+import MemberFollowPage from '../../libs/components/mypage/MemberFollowPage';
 import { serverSideTranslations } from 'next-i18next/serverSideTranslations';
-import { Messages } from '../../libs/config';
-import { LIKE_TARGET_MEMBER, SUBSCRIBE, UNSUBSCRIBE } from '../../apollo/user/mutation';
 import { adminMyPageRedirect } from '../../libs/admin-workspace';
 import { adminWorkspaceLabels } from '../../libs/admin-workspace-labels';
-import { sweetErrorHandling, sweetMixinErrorAlert, sweetTopSmallSuccessAlert } from '../../libs/sweetAlert';
 
 export const getStaticProps = async ({ locale }: any) => {
 	if (process.env.NODE_ENV === 'development') await i18n?.reloadResources(locale, ['trainer-application', 'trainer-gym-access', 'gyms', 'reservation-venue']);
@@ -59,82 +55,10 @@ const authError = useReactiveVar(authErrorVar);
 		if (router.isReady && authReady && !authError && adminEntry) void router.replace('/_admin');
 	}, [router, authReady, authError, adminEntry]);
 
-	/** APOLLO REQUESTS **/
-	const [subscribe] = useMutation(SUBSCRIBE);
-    const [unsubscribe] = useMutation(UNSUBSCRIBE);
-    const [likeTargetMember] = useMutation(LIKE_TARGET_MEMBER);
-
 	/** LIFECYCLES **/
 	useEffect(() => {
-		if (router.isReady && category !== 'gymAccess' && category !== 'trainerApplication' && category !== 'writeArticle' && category !== 'editArticle' && category !== 'myArticles' && category !== 'myProfile' && category !== 'myFavorites' && category !== 'myBookings' && category !== 'trainerReservations' && category !== 'trainerDashboard' && authReady && !authError && !user._id) router.push('/').then();
+		if (router.isReady && category !== 'followers' && category !== 'followings' && category !== 'gymAccess' && category !== 'trainerApplication' && category !== 'writeArticle' && category !== 'editArticle' && category !== 'myArticles' && category !== 'myProfile' && category !== 'myFavorites' && category !== 'myBookings' && category !== 'trainerReservations' && category !== 'trainerDashboard' && authReady && !authError && !user._id) router.push('/').then();
 	}, [user, authReady, authError, router, category]);
-
-	/** HANDLERS **/
-	const subscribeHandler = async (id: string, refetch: any, query: any) => {
-	try {
-	console.log('id: ', id);
-
-	if (!id) throw new Error(Messages.error1);
-	if (!user._id) throw new Error(Messages.error2);
-
-	await subscribe({
-		variables: {
-			input: id,
-		},
-	});
-
-	await sweetTopSmallSuccessAlert('Subscribed!', 800);
-	await refetch({ input: query });
-} catch (err: any) {
-	sweetErrorHandling(err).then();
-}
-	};
-
-	const unsubscribeHandler = async (id: string, refetch: any, query: any) => {
-		try {
-	if (!id) throw new Error(Messages.error1);
-	if (!user._id) throw new Error(Messages.error2);
-
-	await unsubscribe({
-		variables: {
-			input: id,
-		},
-	});
-
-	await sweetTopSmallSuccessAlert('Unsubscribed!', 800);
-	await refetch({ input: query });
- } catch (err: any) {
-	sweetErrorHandling(err).then();
- }
-};
-
-const likeMemberHandler = async (id: string, refetch: any, query: any) => {
-	try {
-		if (!id) return;
-		if (!user._id) throw new Error(Messages.error2);
-
-		await likeTargetMember({
-			variables: {
-				input: id,
-			},
-		});
-
-		await sweetTopSmallSuccessAlert('Success!', 800);
-		await refetch({ input: query });
-	} catch (err: any) {
-		console.log('ERROR, likeMemberHandler:', err.message);
-		sweetMixinErrorAlert(err.message).then();
-	}
- };
-
-	const redirectToMemberPageHandler = async (memberId: string) => {
-		try {
-			if (memberId === user?._id) await router.push(`/mypage?memberId=${memberId}`);
-			else await router.push(`/member?memberId=${memberId}`);
-		} catch (error) {
-			await sweetErrorHandling(error);
-		}
-	};
 
 	if (adminEntry) {
 		const labels = adminWorkspaceLabels(router.locale);
@@ -186,6 +110,8 @@ const likeMemberHandler = async (id: string, refetch: any, query: any) => {
 		);
 	}
 
+	if (category === 'followers' || category === 'followings') return <MemberFollowPage direction={category} />;
+
 	if (authError) return <p role='alert'>{authError}</p>;
 if (!authReady || !user._id) return <p>Loading profile...</p>;
 if (category === 'trainerSchedule') {
@@ -219,22 +145,6 @@ if (device === 'mobile') {
 									{category === 'addProgram' && <AddProgram />}
 									{category === 'recentlyVisited' && <RecentlyVisited />}
 									{category === 'myProfile' && <MyProfile />}
-									{category === 'followers' && (
-										<MemberFollowers
-											subscribeHandler={subscribeHandler}
-											unsubscribeHandler={unsubscribeHandler}
-											likeMemberHandler={likeMemberHandler}
-											redirectToMemberPageHandler={redirectToMemberPageHandler}
-										/>
-									)}
-									{category === 'followings' && (
-										<MemberFollowings
-											subscribeHandler={subscribeHandler}
-											unsubscribeHandler={unsubscribeHandler}
-											likeMemberHandler={likeMemberHandler}
-											redirectToMemberPageHandler={redirectToMemberPageHandler}
-										/>
-									)}
 								</Stack>
 							</Stack>
 						</Stack>
