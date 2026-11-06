@@ -1,256 +1,84 @@
 import React, { useState } from 'react';
-import { useRouter } from 'next/router';
-import { Stack, Typography, Box, List, ListItem, Button } from '@mui/material';
-import useDeviceDetect from '../../hooks/useDeviceDetect';
 import Link from 'next/link';
+import Image from 'next/image';
+import { useMutation, useReactiveVar } from '@apollo/client';
+import { Button } from '@mui/material';
+import { SUBSCRIBE, UNSUBSCRIBE } from '../../../apollo/user/mutation';
+import { authReadyVar, userVar } from '../../../apollo/store';
 import { PublicMember } from '../../types/member/member';
-import { REACT_APP_API_URL } from '../../config';
-import { useQuery } from '@apollo/client';
-import { GET_MEMBER } from '../../../apollo/user/query';
-import { T } from '../../types/common';
+import { MemberType } from '../../enums/member.enum';
+import { Messages, REACT_APP_API_URL } from '../../config';
+import { sweetErrorHandling, sweetTopSmallSuccessAlert } from '../../sweetAlert';
 
 interface MemberMenuProps {
-	subscribeHandler: any;
-	unsubscribeHandler: any;
+	member: PublicMember;
+	refreshing: boolean;
+	onFollowChange: () => Promise<unknown>;
 }
 
-const MemberMenu = (props: MemberMenuProps) => {
-	const { subscribeHandler, unsubscribeHandler } = props;
-	const device = useDeviceDetect();
-	const router = useRouter();
-	const category: any = router.query?.category;
-	const [member, setMember] = useState<PublicMember | null>(null);
-	const { memberId } = router.query;
+const MemberMenu = ({ member, refreshing, onFollowChange }: MemberMenuProps) => {
+	const user = useReactiveVar(userVar);
+	const authReady = useReactiveVar(authReadyVar);
+	const [busy, setBusy] = useState(false);
+	const [failedImage, setFailedImage] = useState('');
+	const [subscribe] = useMutation(SUBSCRIBE);
+	const [unsubscribe] = useMutation(UNSUBSCRIBE);
+	const self = user._id === member._id;
+	const followed = Boolean(member.meFollowed?.[0]?.myFollowing);
+	const name = member.memberFullName?.trim() || member.memberNick;
+	const configuredImage = member.memberImage?.trim();
+	const image = configuredImage
+		? /^https?:\/\//i.test(configuredImage) ? configuredImage : `${REACT_APP_API_URL}/${configuredImage.replace(/^\//, '')}`
+		: '';
+	const counts = [
+		{ category: 'followers', label: 'Followers', value: member.memberFollowers },
+		{ category: 'followings', label: 'Following', value: member.memberFollowings },
+		{ category: 'articles', label: 'Articles', value: member.memberArticles },
+		...(member.memberType === MemberType.TRAINER ? [{ category: 'programs', label: 'Programs', value: member.memberPrograms }] : []),
+	];
 
-	/** APOLLO REQUESTS **/
-	const {
-	loading: getMemberLoading,
-	data: getMemberData,
-	error: getMemberError,
-	refetch: getMemberRefetch,
-} = useQuery(GET_MEMBER, {
-	fetchPolicy: 'network-only',
-	variables: { input: memberId },
-	skip: !memberId,
-	notifyOnNetworkStatusChange: true,
-	onCompleted: (data: T) => {
-		setMember(data?.getMember);
-	},
-});
+	const changeFollow = async () => {
+		if (busy || refreshing || self) return;
+		try {
+			if (!user._id) throw new Error(Messages.error2);
+			setBusy(true);
+			await (followed ? unsubscribe : subscribe)({ variables: { input: member._id } });
+			await onFollowChange();
+			await sweetTopSmallSuccessAlert(followed ? 'Unfollowed!' : 'Followed!', 800);
+		} catch (err) {
+			await sweetErrorHandling(err);
+		} finally {
+			setBusy(false);
+		}
+	};
 
-	if (device === 'mobile') {
-		return <div>MEMBER MENU MOBILE</div>;
-	} else {
-		return (
-			<Stack width={'100%'} padding={'30px 24px'}>
-				<Stack className={'profile'}>
-					<Box component={'div'} className={'profile-img'}>
-						<img
-							src={member?.memberImage ? `${REACT_APP_API_URL}/${member?.memberImage}` : '/img/profile/defaultUser.svg'}
-							alt={'member-photo'}
-						/>
-					</Box>
-					<Stack className={'user-info'}>
-						<Typography className={'user-name'}>{member?.memberNick}</Typography>
-						<Typography className={'view-list'}>{member?.memberType}</Typography>
-					</Stack>
-				</Stack>
-				<Stack className="follow-button-box">
-					{member?.meFollowed && member?.meFollowed[0]?.myFollowing ? (
-						<>
-							<Button
-								variant="outlined"
-								sx={{ background: '#b9b9b9' }}
-								onClick={() => unsubscribeHandler(member?._id, getMemberRefetch, memberId)}
-							>
-								Unfollow
-							</Button>
-							<Typography>Following</Typography>
-						</>
-					) : (
-						<Button
-							variant="contained"
-							sx={{ background: '#ff5d18', ':hover': { background: '#ff5d18' } }}
-							onClick={() => subscribeHandler(member?._id, getMemberRefetch, memberId)}
-						>
-							Follow
+	return (
+		<header className="public-member-identity">
+			<div className="public-member-person">
+				<Image unoptimized className="public-member-avatar" src={image && image !== failedImage ? image : '/img/profile/defaultUser.svg'} onError={() => setFailedImage(image)} alt={name + ' profile photo'} width={104} height={104} />
+				<div className="public-member-name">
+					<p className="public-member-role">{member.memberType === MemberType.TRAINER ? 'Trainer' : 'Member'}</p>
+					<h1>{name}</h1>
+					{name !== member.memberNick && <p className="public-member-handle">@{member.memberNick}</p>}
+				</div>
+				<div className="public-member-action">
+					{self ? <Link href="/mypage" className="public-member-account">My account</Link> : (
+						<Button className={followed ? 'public-member-unfollow' : 'public-member-follow'} variant={followed ? 'outlined' : 'contained'} disableElevation disabled={!authReady || busy || refreshing} aria-busy={busy} onClick={() => void changeFollow()}>
+							{busy ? 'Updating…' : followed ? 'Unfollow' : 'Follow'}
 						</Button>
 					)}
-				</Stack>
-				<Stack className={'sections'}>
-					<Stack className={'section'}>
-						<Typography className="title" variant={'h5'}>
-							Details
-						</Typography>
-						<List className={'sub-section'}>
-							{member?.memberType === 'TRAINER' && (
-								<ListItem className={category === 'programs' ? 'focus' : ''}>
-									<Link
-										href={{
-											pathname: '/member',
-											query: { ...router.query, category: 'programs' },
-										}}
-										scroll={false}
-										style={{ width: '100%' }}
-									>
-										<div className={'flex-box'}>
-											{category === 'programs' ? (
-												<img className={'com-icon'} src={'/img/icons/homeWhite.svg'} alt={'com-icon'} />
-											) : (
-												<img className={'com-icon'} src={'/img/icons/home.svg'} alt={'com-icon'} />
-											)}
-											<Typography className={'sub-title'} variant={'subtitle1'} component={'p'}>
-												Programs
-											</Typography>
-											<Typography className="count-title" variant="subtitle1">
-												{member?.memberPrograms}
-											</Typography>
-										</div>
-									</Link>
-								</ListItem>
-							)}
-							<ListItem className={category === 'followers' ? 'focus' : ''}>
-								<Link
-									href={{
-										pathname: '/member',
-										query: { ...router.query, category: 'followers' },
-									}}
-									scroll={false}
-									style={{ width: '100%' }}
-								>
-									<div className={'flex-box'}>
-										<svg
-											className={'com-icon'}
-											fill={category === 'followers' ? 'white' : 'black'}
-											height="800px"
-											width="800px"
-											version="1.1"
-											id="Layer_1"
-											xmlns="http://www.w3.org/2000/svg"
-											viewBox="0 0 328 328"
-										>
-											<g id="XMLID_350_">
-												<path
-													id="XMLID_351_"
-													d="M52.25,64.001c0,34.601,28.149,62.749,62.75,62.749c34.602,0,62.751-28.148,62.751-62.749
-		S149.602,1.25,115,1.25C80.399,1.25,52.25,29.4,52.25,64.001z"
-												/>
-												<path
-													id="XMLID_352_"
-													d="M217.394,262.357c2.929,2.928,6.768,4.393,10.606,4.393c3.839,0,7.678-1.465,10.607-4.394
-		c5.857-5.858,5.857-15.356-0.001-21.214l-19.393-19.391l19.395-19.396c5.857-5.858,5.857-15.356-0.001-21.214
-		c-5.858-5.857-15.356-5.856-21.214,0.001l-30,30.002c-2.813,2.814-4.393,6.629-4.393,10.607c0,3.979,1.58,7.794,4.394,10.607
-		L217.394,262.357z"
-												/>
-												<path
-													id="XMLID_439_"
-													d="M15,286.75h125.596c19.246,24.348,49.031,40,82.404,40c57.896,0,105-47.103,105-105
-		c0-57.896-47.104-105-105-105c-34.488,0-65.145,16.716-84.297,42.47c-7.764-1.628-15.695-2.47-23.703-2.47
-		c-63.411,0-115,51.589-115,115C0,280.034,6.716,286.75,15,286.75z M223,146.75c41.355,0,75,33.645,75,75s-33.645,75-75,75
-		s-75-33.645-75-75S181.644,146.75,223,146.75z"
-												/>
-											</g>
-										</svg>
-										<Typography className={'sub-title'} variant={'subtitle1'} component={'p'}>
-											Followers
-										</Typography>
-										<Typography className="count-title" variant="subtitle1">
-											{member?.memberFollowers}
-										</Typography>
-									</div>
-								</Link>
-							</ListItem>
-							<ListItem className={category === 'followings' ? 'focus' : ''}>
-								<Link
-									href={{
-										pathname: '/member',
-										query: { ...router.query, category: 'followings' },
-									}}
-									scroll={false}
-									style={{ width: '100%' }}
-								>
-									<div className={'flex-box'}>
-										<svg
-											className={'com-icon'}
-											fill={category === 'followings' ? 'white' : 'black'}
-											height="800px"
-											width="800px"
-											version="1.1"
-											id="Layer_1"
-											xmlns="http://www.w3.org/2000/svg"
-											viewBox="0 0 328 328"
-										>
-											<g id="XMLID_334_">
-												<path
-													id="XMLID_337_"
-													d="M177.75,64.001C177.75,29.4,149.601,1.25,115,1.25c-34.602,0-62.75,28.15-62.75,62.751
-		S80.398,126.75,115,126.75C149.601,126.75,177.75,98.602,177.75,64.001z"
-												/>
-												<path
-													id="XMLID_338_"
-													d="M228.606,181.144c-5.858-5.857-15.355-5.858-21.214-0.001c-5.857,5.857-5.857,15.355,0,21.214
-		l19.393,19.396l-19.393,19.391c-5.857,5.857-5.857,15.355,0,21.214c2.93,2.929,6.768,4.394,10.607,4.394
-		c3.838,0,7.678-1.465,10.605-4.393l30-29.998c2.813-2.814,4.395-6.629,4.395-10.607c0-3.978-1.58-7.793-4.394-10.607
-		L228.606,181.144z"
-												/>
-												<path
-													id="XMLID_340_"
-													d="M223,116.75c-34.488,0-65.145,16.716-84.298,42.47c-7.763-1.628-15.694-2.47-23.702-2.47
-		c-63.412,0-115,51.589-115,115c0,8.284,6.715,15,15,15h125.596c19.246,24.348,49.03,40,82.404,40c57.896,0,105-47.103,105-105
-		C328,163.854,280.896,116.75,223,116.75z M223,296.75c-41.356,0-75-33.645-75-75s33.644-75,75-75c41.354,0,75,33.645,75,75
-		S264.354,296.75,223,296.75z"
-												/>
-											</g>
-										</svg>
-										<Typography className={'sub-title'} variant={'subtitle1'} component={'p'}>
-											Followings
-										</Typography>
-										<Typography className="count-title" variant="subtitle1">
-											{member?.memberFollowings}
-										</Typography>
-									</div>
-								</Link>
-							</ListItem>
-						</List>
-					</Stack>
-					<Stack className={'section'} sx={{ marginTop: '10px' }}>
-						<div>
-							<Typography className="title" variant={'h5'}>
-								Community
-							</Typography>
-							<List className={'sub-section'}>
-								<ListItem className={category === 'articles' ? 'focus' : ''}>
-									<Link
-										href={{
-											pathname: '/member',
-											query: { ...router.query, category: 'articles' },
-										}}
-										scroll={false}
-										style={{ width: '100%' }}
-									>
-										<div className={'flex-box'}>
-											{category === 'articles' ? (
-												<img className={'com-icon'} src={'/img/icons/discoveryWhite.svg'} alt={'com-icon'} />
-											) : (
-												<img className={'com-icon'} src={'/img/icons/discovery.svg'} alt={'com-icon'} />
-											)}
-
-											<Typography className={'sub-title'} variant={'subtitle1'} component={'p'}>
-												Articles
-											</Typography>
-											<Typography className="count-title" variant="subtitle1">
-												{member?.memberArticles}
-											</Typography>
-										</div>
-									</Link>
-								</ListItem>
-							</List>
-						</div>
-					</Stack>
-				</Stack>
-			</Stack>
-		);
-	}
+				</div>
+			</div>
+			{member.memberDesc?.trim() && <p className="public-member-bio">{member.memberDesc.trim()}</p>}
+			<nav className="public-member-counts" aria-label="Member statistics">
+				{counts.map(({ category, label, value }) => (
+					<Link passHref key={category} href={{ pathname: '/member', query: { memberId: member._id, category } }} scroll={false}>
+						{typeof value === 'number' && <strong>{value.toLocaleString()}</strong>}<span>{label}</span>
+					</Link>
+				))}
+			</nav>
+		</header>
+	);
 };
 
 export default MemberMenu;

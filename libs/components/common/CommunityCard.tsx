@@ -1,4 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
+import Link from 'next/link';
+import Image from 'next/image';
 import { useRouter } from 'next/router';
 import useDeviceDetect from '../../hooks/useDeviceDetect';
 import { Stack, Typography } from '@mui/material';
@@ -16,6 +18,8 @@ interface CommunityCardProps {
 	boardArticle: BoardArticle;
 	likeArticleHandler: any;
 	size?: string;
+	variant?: 'default' | 'member';
+	busy?: boolean;
 }
 
 const CommunityCard = (props: CommunityCardProps) => {
@@ -23,6 +27,7 @@ const CommunityCard = (props: CommunityCardProps) => {
 	const device = useDeviceDetect();
 	const router = useRouter();
 	const user = useReactiveVar(userVar);
+	if (props.variant === 'member') return <MemberCommunityCard {...props} />;
 	const imagePath: string = boardArticle?.articleImage
 		? `${REACT_APP_API_URL}/${boardArticle?.articleImage}`
 		: '/img/community/communityImg.png';
@@ -95,6 +100,41 @@ const CommunityCard = (props: CommunityCardProps) => {
 			</Stack>
 		);
 	}
+};
+
+const MemberCommunityCard = ({ boardArticle, likeArticleHandler, busy }: CommunityCardProps) => {
+	const user = useReactiveVar(userVar);
+	const router = useRouter();
+	const [failedImage, setFailedImage] = useState('');
+	const image = boardArticle.articleImage ? `${REACT_APP_API_URL}/${boardArticle.articleImage}` : '';
+	const detail = { pathname: '/community/detail', query: { articleCategory: boardArticle.articleCategory, id: boardArticle._id } };
+	const author = boardArticle.memberData;
+	const liked = Boolean(boardArticle.meLiked?.[0]?.myFavorite);
+	const date = new Date(boardArticle.createdAt);
+	return (
+		<article className={`public-member-article${image && image !== failedImage ? ' has-image' : ''}`}>
+			{image && image !== failedImage && (
+				<Link passHref href={detail} className="public-member-article-image" aria-label={boardArticle.articleTitle}>
+					<Image unoptimized src={image} alt="" loading="lazy" width={160} height={120} onError={() => setFailedImage(image)} />
+				</Link>
+			)}
+			<div className="public-member-article-body">
+				<div className="public-member-article-meta">
+					<span>{boardArticle.articleCategory.replace(/_/g, ' ')}</span>
+					{!Number.isNaN(date.getTime()) && <time dateTime={date.toISOString()}>{date.toLocaleDateString(router.locale === 'kr' ? 'ko' : router.locale ?? 'en', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'Asia/Seoul' })}</time>}
+				</div>
+				<h3><Link href={detail}>{boardArticle.articleTitle}</Link></h3>
+				<div className="public-member-article-footer">
+					{author && <Link href={author._id === user._id ? '/mypage' : { pathname: '/member', query: { memberId: author._id } }} className="public-member-article-author">{author.memberNick}</Link>}
+					<span>{boardArticle.articleViews.toLocaleString()} views</span>
+					<IconButton type="button" aria-label={`${liked ? 'Unlike' : 'Like'} article: ${boardArticle.articleTitle}`} aria-pressed={liked} disabled={busy} onClick={(event) => likeArticleHandler(event, user, boardArticle._id)}>
+						{liked ? <FavoriteIcon /> : <FavoriteBorderIcon />}
+					</IconButton>
+					<span>{boardArticle.articleLikes.toLocaleString()}</span>
+				</div>
+			</div>
+		</article>
+	);
 };
 
 export default CommunityCard;

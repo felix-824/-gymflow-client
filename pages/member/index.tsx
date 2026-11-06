@@ -1,160 +1,83 @@
 import React, { useEffect } from 'react';
 import { NextPage } from 'next';
-import useDeviceDetect from '../../libs/hooks/useDeviceDetect';
+import Link from 'next/link';
+import { useRouter } from 'next/router';
+import { useQuery } from '@apollo/client';
+import { Button } from '@mui/material';
+import { serverSideTranslations } from 'next-i18next/serverSideTranslations';
 import withLayoutBasic from '../../libs/components/layout/LayoutBasic';
-import { Stack } from '@mui/material';
 import MemberMenu from '../../libs/components/member/MemberMenu';
 import MemberPrograms from '../../libs/components/member/MemberPrograms';
-import { useRouter } from 'next/router';
-import MemberFollowers from '../../libs/components/member/MemberFollowers';
 import MemberArticles from '../../libs/components/member/MemberArticles';
-import MemberFollowings from '../../libs/components/member/MemberFollowings';
-import { userVar } from '../../apollo/store';
-import { serverSideTranslations } from 'next-i18next/serverSideTranslations';
-import { useMutation, useReactiveVar } from '@apollo/client';
-import { LIKE_TARGET_MEMBER, SUBSCRIBE, UNSUBSCRIBE } from '../../apollo/user/mutation';
-import { Messages } from '../../libs/config';
-import { sweetErrorHandling, sweetMixinErrorAlert, sweetTopSmallSuccessAlert } from '../../libs/sweetAlert';
+import { GET_MEMBER } from '../../apollo/user/query';
+import { PublicMember } from '../../libs/types/member/member';
+import { MemberType } from '../../libs/enums/member.enum';
+import { publicMemberCategory, publicMemberId } from '../../libs/public-member';
 
-export const getStaticProps = async ({ locale }: any) => ({
-	props: {
-		...(await serverSideTranslations(locale, ['common'])),
-	},
+export const getStaticProps = async ({ locale }: { locale: string }) => ({
+	props: { ...(await serverSideTranslations(locale, ['common'])) },
 });
 
 const MemberPage: NextPage = () => {
-	const device = useDeviceDetect();
 	const router = useRouter();
-	const category: any = router.query?.category;
-	const user = useReactiveVar(userVar);
+	const memberId = publicMemberId(router.query.memberId);
+	const { data, loading, error, refetch } = useQuery<{ getMember: PublicMember }>(GET_MEMBER, {
+		variables: { input: memberId },
+		skip: !router.isReady || !memberId,
+		fetchPolicy: 'network-only',
+		notifyOnNetworkStatusChange: true,
+	});
+	const member = data?.getMember?._id === memberId ? data.getMember : undefined;
+	const category = member ? publicMemberCategory(router.query.category, member.memberType) : null;
 
-	/** APOLLO REQUESTS **/
-	const [subscribe] = useMutation(SUBSCRIBE);
-    const [unsubscribe] = useMutation(UNSUBSCRIBE);
-    const [likeTargetMember] = useMutation(LIKE_TARGET_MEMBER);
-
-	/** LIFECYCLES **/
 	useEffect(() => {
-		if (!router.isReady) return;
-		if (!category) {
-			router.replace(
-				{
-					pathname: router.pathname,
-					query: { ...router.query, category: 'programs' },
-				},
-				undefined,
-				{ shallow: true },
-			);
+		if (router.isReady && member && !error && router.query.category !== category) {
+			void router.replace({ pathname: '/member', query: { ...router.query, category } }, undefined, { shallow: true });
 		}
-	}, [category, router]);
+	}, [router, member, category, error]);
 
-	/** HANDLERS **/
-	const subscribeHandler = async (id: string, refetch: any, query: any) => {
-		try {
-	console.log('id: ', id);
+	const categories = member ? [
+		...(member.memberType === MemberType.TRAINER ? [{ key: 'programs', label: 'Programs' }] : []),
+		{ key: 'articles', label: 'Articles' },
+		{ key: 'followers', label: 'Followers' },
+		{ key: 'followings', label: 'Following' },
+	] : [];
 
-	if (!id) throw new Error(Messages.error1);
-	if (!user._id) throw new Error(Messages.error2);
-
-	await subscribe({
-		variables: {
-			input: id,
-		},
-	});
-
-	await sweetTopSmallSuccessAlert('Followed!', 800);
-	await refetch({ input: query });
-} catch (err: any) {
-	sweetErrorHandling(err).then();
-}
-	};
-
-	const unsubscribeHandler = async (id: string, refetch: any, query: any) => {
-		try {
-	if (!id) throw new Error(Messages.error1);
-	if (!user._id) throw new Error(Messages.error2);
-
-	await unsubscribe({
-		variables: {
-			input: id,
-		},
-	});
-
-	await sweetTopSmallSuccessAlert('Unfollowed!', 800);
-	await refetch({ input: query });
-} catch (err: any) {
-	sweetErrorHandling(err).then();
-}
-	};
-    
-	const likeMemberHandler = async (id: string, refetch: any, query: any) => {
-	try {
-		if (!id) return;
-		if (!user._id) throw new Error(Messages.error2);
-
-		await likeTargetMember({
-			variables: {
-				input: id,
-			},
-		});
-
-		await sweetTopSmallSuccessAlert('Success!', 800);
-		await refetch({ input: query });
-	} catch (err: any) {
-		console.log('ERROR, likeMemberHandler:', err.message);
-		sweetMixinErrorAlert(err.message).then();
-	}
-};
-
-
-	const redirectToMemberPageHandler = async (memberId: string) => {
-		try {
-			if (memberId === user?._id) await router.push(`/mypage?memberId=${memberId}`);
-			else await router.push(`/member?memberId=${memberId}`);
-		} catch (error) {
-			await sweetErrorHandling(error);
-		}
-	};
-
-	if (device === 'mobile') {
-		return <>MEMBER PAGE MOBILE</>;
-	} else {
-		return (
-			<div id="member-page" style={{ position: 'relative' }}>
-				<div className="container">
-					<Stack className={'member-page'}>
-						<Stack className={'back-frame'}>
-							<Stack className={'left-config'}>
-								<MemberMenu subscribeHandler={subscribeHandler} unsubscribeHandler={unsubscribeHandler} />
-							</Stack>
-							<Stack className="main-config" mb={'76px'}>
-								<Stack className={'list-config'}>
-									{category === 'programs' && <MemberPrograms />}
-									{category === 'followers' && (
-										<MemberFollowers
-											subscribeHandler={subscribeHandler}
-											unsubscribeHandler={unsubscribeHandler}
-											likeMemberHandler={likeMemberHandler}
-											redirectToMemberPageHandler={redirectToMemberPageHandler}
-										/>
-									)}
-									{category === 'followings' && (
-										<MemberFollowings
-											subscribeHandler={subscribeHandler}
-											unsubscribeHandler={unsubscribeHandler}
-											likeMemberHandler={likeMemberHandler}
-											redirectToMemberPageHandler={redirectToMemberPageHandler}
-										/>
-									)}
-									{category === 'articles' && <MemberArticles />}
-								</Stack>
-							</Stack>
-						</Stack>
-					</Stack>
-				</div>
+	return (
+		<div id="public-member-page">
+			<div className="public-member-container">
+				<Link className="public-member-back" href="/community">Community</Link>
+				{!router.isReady || (memberId && loading && !member) ? (
+					<div className="public-member-state" role="status"><p>Loading profile…</p></div>
+				) : !memberId || error || !member ? (
+					<div className="public-member-state" role={error ? 'alert' : 'status'}>
+						<h1>Profile unavailable</h1>
+						<p>{error?.networkError ? 'We couldn’t load this profile. Please try again.' : 'This profile could not be found or is no longer available.'}</p>
+						{memberId && error && <Button onClick={() => void refetch().catch(() => undefined)}>Try again</Button>}
+					</div>
+				) : (
+					<>
+						<MemberMenu key={'identity:' + member._id} member={member} refreshing={loading} onFollowChange={() => refetch({ input: member._id })} />
+						<nav className="public-member-tabs" aria-label="Member content">
+							{categories.map(({ key, label }) => (
+								<Link key={key} href={{ pathname: '/member', query: { memberId: member._id, category: key } }} scroll={false} aria-current={category === key ? 'page' : undefined}>
+									{label}
+								</Link>
+							))}
+						</nav>
+						{category === 'programs' && <MemberPrograms key={'programs:' + member._id} memberId={member._id} />}
+						{category === 'articles' && <MemberArticles key={'articles:' + member._id} memberId={member._id} />}
+						{(category === 'followers' || category === 'followings') && (
+							<section className="public-member-content" aria-labelledby="member-follow-title">
+								<h2 id="member-follow-title">{category === 'followers' ? 'Followers' : 'Following'}</h2>
+								<p className="public-member-state" role="status">This list is currently unavailable.</p>
+							</section>
+						)}
+					</>
+				)}
 			</div>
-		);
-	}
+		</div>
+	);
 };
 
 export default withLayoutBasic(MemberPage);

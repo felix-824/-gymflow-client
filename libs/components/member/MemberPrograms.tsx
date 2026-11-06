@@ -1,116 +1,35 @@
-import React, { useEffect, useState } from 'react';
-import { NextPage } from 'next';
-import { Pagination, Stack, Typography } from '@mui/material';
-import useDeviceDetect from '../../hooks/useDeviceDetect';
-import { ProgramCard } from '../mypage/ProgramCard';
-import { Program } from '../../types/program/program';
-import { ProgramsInquiry } from '../../types/program/program.input';
-import { T } from '../../types/common';
-import { useRouter } from 'next/router';
+import React, { useState } from 'react';
 import { useQuery } from '@apollo/client';
+import { Button, Pagination } from '@mui/material';
 import { GET_PROGRAMS } from '../../../apollo/user/query';
+import ProgramCard from '../program/ProgramCard';
+import { Programs } from '../../types/program/program';
+import { publicMemberId } from '../../public-member';
 
-const MyPrograms: NextPage = ({ initialInput, ...props }: any) => {
-	const device = useDeviceDetect();
-	const router = useRouter();
-	const { memberId } = router.query;
-	const [searchFilter, setSearchFilter] = useState<ProgramsInquiry>({ ...initialInput });
-	const [trainerPrograms, setTrainerPrograms] = useState<Program[]>([]);
-	const [total, setTotal] = useState<number>(0);
-
-	/** APOLLO REQUESTS **/
-	const {
-	loading: getProgramsLoading,
-	data: getProgramsData,
-	error: getProgramsError,
-	refetch: getProgramsRefetch,
-} = useQuery(GET_PROGRAMS, {
-	fetchPolicy: 'network-only',
-	variables: { input: searchFilter },
-	skip: !searchFilter?.search?.memberId,
-	notifyOnNetworkStatusChange: true,
-	onCompleted: (data: any) => {
-		setTrainerPrograms(data?.getPrograms?.list ?? []);
-		setTotal(data?.getPrograms?.metaCounter?.[0]?.total ?? 0);
-	},
-});
-
-	/** LIFECYCLES **/
-
-
-
-	useEffect(() => {
-		if (memberId)
-			setSearchFilter({ ...initialInput, search: { ...initialInput.search, memberId: memberId as string } });
-	}, [memberId]);
-
-	/** HANDLERS **/
-	const paginationHandler = (e: T, value: number) => {
-		setSearchFilter({ ...searchFilter, page: value });
-	};
-
-	if (device === 'mobile') {
-		return <div>GYMFLOW PROGRAMS MOBILE</div>;
-	} else {
-		return (
-			<div id="member-programs-page">
-				<Stack className="main-title-box">
-					<Stack className="right-box">
-						<Typography className="main-title">Programs</Typography>
-					</Stack>
-				</Stack>
-				<Stack className="programs-list-box">
-					<Stack className="list-box">
-						{trainerPrograms?.length > 0 && (
-							<Stack className="listing-title-box">
-								<Typography className="title-text">Listing title</Typography>
-								<Typography className="title-text">Date Published</Typography>
-								<Typography className="title-text">Status</Typography>
-								<Typography className="title-text">View</Typography>
-							</Stack>
-						)}
-						{trainerPrograms?.length === 0 && (
-							<div className={'no-data'}>
-								<img src="/img/icons/icoAlert.svg" alt="" />
-								<p>No Program found!</p>
-							</div>
-						)}
-						{trainerPrograms?.map((program: Program) => {
-							return <ProgramCard program={program} memberPage={true} key={program?._id} />;
-						})}
-
-						{trainerPrograms.length !== 0 && (
-							<Stack className="pagination-config">
-								<Stack className="pagination-box">
-									<Pagination
-										count={Math.ceil(total / searchFilter.limit)}
-										page={searchFilter.page}
-										shape="circular"
-										color="primary"
-										onChange={paginationHandler}
-									/>
-								</Stack>
-								<Stack className="total-result">
-									<Typography>{total} program available</Typography>
-								</Stack>
-							</Stack>
-						)}
-					</Stack>
-				</Stack>
-			</div>
-		);
-	}
+const MemberPrograms = ({ memberId }: { memberId: string }) => {
+	const [page, setPage] = useState(1);
+	const limit = 5;
+	const { data, loading, error, refetch } = useQuery<{ getPrograms: Programs }>(GET_PROGRAMS, {
+		variables: { input: { page, limit, sort: 'createdAt', search: { memberId } } },
+		skip: !publicMemberId(memberId),
+		fetchPolicy: 'network-only',
+		notifyOnNetworkStatusChange: true,
+	});
+	const programs = data?.getPrograms?.list ?? [];
+	const total = data?.getPrograms?.metaCounter?.[0]?.total ?? 0;
+	return (
+		<section className="public-member-content public-member-programs" aria-labelledby="member-programs-title" aria-busy={loading}>
+			<h2 id="member-programs-title">Programs</h2>
+			{loading ? <p className="public-member-state" role="status">Loading programs…</p> : error ? (
+				<div className="public-member-state" role="alert"><p>We couldn’t load these programs.</p><Button onClick={() => void refetch().catch(() => undefined)}>Try again</Button></div>
+			) : programs.length === 0 ? <p className="public-member-state">No public programs to show yet.</p> : (
+				<>
+					<div className="public-member-program-grid">{programs.map(program => <ProgramCard key={program._id} program={program} variant="discovery" />)}</div>
+					{total > limit && <Pagination className="public-member-pagination" page={page} count={Math.ceil(total / limit)} onChange={(_, value) => setPage(value)} aria-label="Programs pages" />}
+				</>
+			)}
+		</section>
+	);
 };
 
-MyPrograms.defaultProps = {
-	initialInput: {
-		page: 1,
-		limit: 5,
-		sort: 'createdAt',
-		search: {
-			memberId: '',
-		},
-	},
-};
-
-export default MyPrograms;
+export default MemberPrograms;
