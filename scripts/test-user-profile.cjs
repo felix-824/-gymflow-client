@@ -89,7 +89,8 @@ function legacyNavigation() {
 	const root = createRoot(document.getElementById('navigation-root'));
 	let mobile = false;
 	let mobileDevice = false;
-	let user = { _id: 'owner', memberType: 'USER' };
+	const ownerId = 'a'.repeat(24), authorId = 'b'.repeat(24);
+	let user = { _id: ownerId, memberType: 'USER' };
 	const router = { pathname: '/community', query: {}, locale: 'en' };
 	const store = { userVar: () => user };
 	const link = React.forwardRef(({ href, children, passHref, scroll, legacyBehavior, ...props }, ref) =>
@@ -170,7 +171,7 @@ function legacyNavigation() {
 					_id: 'story',
 					articleCategory: 'FREE',
 					articleTitle: 'Story',
-					memberData: { _id: 'other', memberType, memberNick: 'Author' },
+					memberData: { _id: authorId, memberType, memberNick: 'Author' },
 				};
 				inspect(Story, { article, lead: false, likeArticleHandler: async () => {} }, (document) => {
 					const byline = document.querySelector('.community-story-byline');
@@ -179,10 +180,8 @@ function legacyNavigation() {
 					assert.equal(
 						target,
 						memberType === 'TRAINER'
-							? '/trainer/detail?trainerId=other'
-							: mobile
-							? undefined
-							: '/member?memberId=other',
+							? `/trainer/detail?trainerId=${authorId}`
+							: `/member?memberId=${authorId}`,
 					);
 					assert.notEqual(target, '/mypage');
 				});
@@ -207,9 +206,9 @@ function legacyNavigation() {
 			assert(document.querySelector('a[href="/help"]'));
 			assert(!document.querySelector('a[href="/about"]'));
 		});
-		assert.equal(communityMemberHref('owner', 'USER', false, 'owner'), '/mypage');
-		assert.equal(communityMemberHref('owner', 'USER', true, 'owner'), undefined);
-		assert.equal(communityMemberHref(undefined, 'TRAINER', false, 'owner'), undefined);
+		assert.equal(communityMemberHref(ownerId, 'USER', false, ownerId), '/mypage');
+		assert.equal(communityMemberHref(ownerId, 'USER', true, ownerId), '/mypage');
+		assert.equal(communityMemberHref(undefined, 'TRAINER', false, ownerId), undefined);
 		inspect(AdminMenu, { router: { pathname: '/_admin/users' } }, (document) => {
 			const titles = [...document.querySelectorAll('.MuiListItemText-primary')].map((node) => node.textContent);
 			assert.deepEqual(titles, ['Users', 'Trainer Applications', 'Gym Access Requests', 'Programs', 'Gyms', 'Community']);
@@ -853,8 +852,10 @@ async function integration() {
 (async () => {
 	await locales();
 	legacyNavigation();
-	await integration();
-	output(checks + ' USER Profile checks passed.');
+	if (!process.argv.includes('--navigation-only')) await integration();
+	output(checks + (process.argv.includes('--navigation-only')
+		? ' USER Profile locale/navigation checks passed. No backend/database access.'
+		: ' USER Profile checks passed.'));
 })().catch((error) => {
 	console.error(error);
 	process.exitCode = 1;

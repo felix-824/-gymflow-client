@@ -1,17 +1,18 @@
 import { BoardArticleCategory, BoardArticleStatus } from './enums/board-article.enum';
 import { BoardArticle } from './types/board-article/board-article';
 import { MemberType } from './enums/member.enum';
+import { publicMemberId } from './public-member';
 
 export function communityMemberHref(
 	memberId: string | undefined,
 	memberType: MemberType | undefined,
-	mobile: boolean,
+	_mobile: boolean,
 	ownerId: string,
 ) {
-	if (!memberId) return undefined;
-	if (memberType === MemberType.TRAINER) return `/trainer/detail?trainerId=${memberId}`;
-	if (mobile) return undefined;
-	return memberId === ownerId ? '/mypage' : `/member?memberId=${memberId}`;
+	const id = publicMemberId(memberId);
+	if (!id) return undefined;
+	if (memberType === MemberType.TRAINER) return `/trainer/detail?trainerId=${id}`;
+	return id === publicMemberId(ownerId) ? '/mypage' : `/member?memberId=${id}`;
 }
 
 export type OwnedArticle = Pick<
