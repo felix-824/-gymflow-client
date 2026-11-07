@@ -78,6 +78,7 @@ async function main() {
 		};
 		const Admin = load('libs/components/layout/LayoutAdmin.tsx', mocks).default(() => React.createElement('div', null, 'PRIVATE ADMIN CONTENT'));
 		const App = load('pages/_app.tsx', mocks).default;
+		const markups = {};
 		let role = 'ADMIN';
 		function MemberPage() {
 			const user = apollo.useReactiveVar(store.userVar);
@@ -116,6 +117,22 @@ async function main() {
 			assert(store.logoutInProgressVar()); assert(!document.querySelector('[role="alert"]'));
 			await until(() => navigation.at(-1) === '/');
 			assert(store.logoutInProgressVar()); assert(!document.body.textContent.includes('Sign in'));
+			for (const locale of ['en', 'kr', 'ru']) {
+				router.locale = locale; render(); await tick();
+				const surface = document.querySelector('main.logout-transition[aria-busy="true"]');
+				assert(surface, 'Visible transition remains mounted while navigation is deferred');
+				assert.equal(surface.querySelector('[role="status"]').textContent, require('../public/locales/' + locale + '/admin-workspace.json').loggingOut);
+				assert(surface.textContent.includes('GymFlow'));
+				assert(surface.querySelector('img[src="/img/logo/gymflow-mark.svg"][alt=""]'));
+				assert(surface.querySelector('.logout-transition-progress[aria-hidden="true"]'));
+				assert.equal(surface.querySelectorAll('a, button, nav').length, 0);
+				assert(!document.querySelector('#pc-wrap, #mobile-wrap, .programs-bottom-navigation'));
+				assert(!document.body.textContent.includes('PRIVATE'));
+				const styles = [...document.styleSheets].map(sheet => [...sheet.cssRules].map(rule => rule.cssText).join('\n')).join('\n');
+				markups[locale] = '<style>' + styles + '</style>' + document.getElementById('root').innerHTML;
+			}
+			router.locale = 'en'; render();
+			pass(nextRole + ': branded live status in EN/KR/RU, no private shell or actions throughout deferred Home navigation');
 			navigationGate.resolve(); await until(() => !store.logoutInProgressVar());
 			await until(() => document.body.textContent === 'ANONYMOUS HOME');
 			assert.equal(localStorage.getItem('gymflow.logoutPending'), '1', 'Home does not wait for revocation acknowledgement');
@@ -157,10 +174,114 @@ async function main() {
 			pass(failure + ' failure exits transition, clears credentials and fails closed');
 		}
 		client.stop();
+		const transitionCache = new Map();
+		load('libs/components/auth/LogoutTransition.tsx', mocks, transitionCache);
+		assert(![...transitionCache.keys()].some(file => /[\\/]common\.json$/.test(file)));
+		pass('transition localization loads independently of protected common.json');
+		await nonReplay();
+		if (process.argv.includes('--browser')) await browserTransition(markups);
 	} finally {
 		root?.unmount(); dom.window.close();
 		for (const [name, descriptor] of Object.entries(previous)) { if (descriptor) Object.defineProperty(global, name, descriptor); else delete global[name]; }
 	}
 	console.log(checks + ' logout navigation checks passed.');
+}
+
+async function nonReplay() {
+	const { gql } = require('@apollo/client');
+	const previousFetch = global.fetch;
+	let dispatched = 0, renewed = 0;
+	global.fetch = async () => {
+		dispatched++;
+		return new Response(JSON.stringify({ errors: [{ message: 'Expired', extensions: { code: 'UNAUTHENTICATED', reason: 'ACCESS_TOKEN_EXPIRED' } }] }), { headers: { 'Content-Type': 'application/json' } });
+	};
+	const { initializeApollo } = load('apollo/client.ts', {
+		'../libs/auth': { ensureAccessToken: async () => 'fixture-old', getAuthGeneration: () => 1, getJwtToken: () => 'fixture-old',
+			invalidateSession: async () => {}, isAuthenticationError: () => false, renewExpiredAccessToken: async () => { renewed++; return 'fixture-new'; }, updateUserInfo: async () => {} },
+		'../libs/config': { getApiGraphqlUrl: () => 'http://fixture.invalid/graphql' }, '../libs/sweetAlert': { sweetErrorAlert: () => {} },
+	});
+	const client = initializeApollo();
+	try {
+		await assert.rejects(client.mutate({ mutation: gql`mutation LogoutRegressionMutation { createReservation { _id } }` }));
+		assert.equal(dispatched, 1); assert.equal(renewed, 1);
+		pass('actual Apollo link renews an expired token without replaying a mutation; mocked transport only');
+	} finally { client.stop(); global.fetch = previousFetch; }
+}
+
+async function browserTransition(markups) {
+	const os = require('node:os'), { pathToFileURL } = require('node:url');
+	const { spawn } = require('node:child_process'), WebSocket = require('ws'), sass = require('sass');
+	const base = path.resolve(__dirname, '..');
+	const css = ['app.scss', 'pc/main.scss', 'mobile/main.scss'].map(file => sass.renderSync({
+		file: path.join(base, 'scss', file), silenceDeprecations: ['legacy-js-api', 'import', 'global-builtin', 'color-functions'],
+		importer: url => url.startsWith('/scss/') ? { file: path.join(base, url.slice(1)) } : null,
+	}).css.toString()).join('\n').replace(/@import[^;]+;/g, '');
+	pass('all three application SCSS entry points compile');
+	const browser = process.env.GYMFLOW_QA_BROWSER;
+	assert(browser && fs.existsSync(browser), '--browser requires GYMFLOW_QA_BROWSER');
+	const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'gymflow-logout-transition-'));
+	const owned = spawn(browser, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+		'--disable-features=msImplicitSignin,msEdgeSync,msEdgeSignin', '--remote-debugging-port=0', '--user-data-dir=' + path.join(temporary, 'profile'), 'about:blank'], { stdio: 'ignore', windowsHide: true });
+	let socket, serial = 0;
+	const pending = new Map(), pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+	const call = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+		const id = ++serial, timer = setTimeout(() => { pending.delete(id); reject(new Error('Browser timeout: ' + method)); }, 15000);
+		pending.set(id, { resolve: value => { clearTimeout(timer); resolve(value); }, reject: error => { clearTimeout(timer); reject(error); } });
+		socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+	});
+	try {
+		const portFile = path.join(temporary, 'profile', 'DevToolsActivePort');
+		for (let n = 0; !fs.existsSync(portFile) && n < 100; n++) await pause(100);
+		assert(fs.existsSync(portFile));
+		const [port, endpoint] = fs.readFileSync(portFile, 'utf8').trim().split(/\r?\n/);
+		socket = new WebSocket('ws://127.0.0.1:' + port + endpoint);
+		await new Promise((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
+		socket.on('message', raw => {
+			const message = JSON.parse(raw), task = pending.get(message.id);
+			if (!task) return; pending.delete(message.id);
+			if (message.error) task.reject(new Error(message.error.message)); else task.resolve(message.result);
+		});
+		const { targetId } = await call('Target.createTarget', { url: 'about:blank' });
+		const { sessionId } = await call('Target.attachToTarget', { targetId, flatten: true });
+		await call('Page.enable', {}, sessionId);
+		const asset = 'data:image/svg+xml;base64,' + fs.readFileSync(path.join(base, 'public/img/logo/gymflow-mark.svg')).toString('base64');
+		for (const [locale, markup] of Object.entries(markups)) for (const width of [390, 768, 1440]) for (const safe of [0, 34]) {
+			const file = path.join(temporary, locale + '-' + width + '-' + safe + '.html');
+			fs.writeFileSync(file, '<!doctype html><html lang="' + (locale === 'kr' ? 'ko' : locale) + '"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:"><style>' + css + '</style>' +
+				markup.replaceAll('/img/logo/gymflow-mark.svg', asset).replace(/env\(safe-area-inset-(top|right|bottom|left)\)/g, safe + 'px') + '</html>');
+			await call('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: false }, sessionId);
+			await call('Page.navigate', { url: pathToFileURL(file).href }, sessionId);
+			let ready = false;
+			for (let n = 0; !ready && n < 100; n++) {
+				try { const r = await call('Runtime.evaluate', { expression: 'document.readyState === "complete" && Boolean(document.querySelector(".logout-transition"))', returnByValue: true }, sessionId); ready = r.result.value; } catch {}
+				if (!ready) await pause(50);
+			}
+			assert(ready);
+			for (const motion of ['no-preference', 'reduce']) {
+				await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: motion }] }, sessionId);
+				const r = await call('Runtime.evaluate', { expression: `(()=>{
+ const main=document.querySelector('.logout-transition'),content=document.querySelector('.logout-transition-content'),status=document.querySelector('[role=status]'),progress=document.querySelector('.logout-transition-progress'),image=document.querySelector('img');
+ const m=main.getBoundingClientRect(),c=content.getBoundingClientRect(),s=status.getBoundingClientRect(),p=progress.getBoundingClientRect();
+ return {width:innerWidth,overflow:document.documentElement.scrollWidth>innerWidth,main:[m.x,m.y,m.width,m.height],center:[c.x+c.width/2,c.y+c.height/2],clipped:status.scrollWidth>status.clientWidth+1||status.scrollHeight>status.clientHeight+1,alignment:Math.abs(s.y+s.height/2-p.y-p.height/2),animation:getComputedStyle(progress).animationName,text:status.textContent,image:image.complete&&image.naturalWidth>0,font:parseFloat(getComputedStyle(status).fontSize),background:getComputedStyle(main).backgroundColor};
+})()`, returnByValue: true }, sessionId);
+				const v = r.result.value;
+				assert.equal(v.width, width); assert(!v.overflow && !v.clipped && v.image, JSON.stringify(v));
+				assert.deepEqual(v.main, [0, 0, width, 844]); assert(Math.abs(v.center[0] - width / 2) < 1 && Math.abs(v.center[1] - 422) < 1);
+				assert(v.alignment < 1 && v.font >= 16); assert.equal(v.background, 'rgb(247, 248, 250)');
+				assert.equal(v.text, require('../public/locales/' + locale + '/admin-workspace.json').loggingOut);
+				assert.equal(v.animation === 'none', motion === 'reduce');
+			}
+			if (locale === 'en' && safe === 0 && width !== 768) {
+				const capture = await call('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false }, sessionId);
+				fs.writeFileSync(path.join(os.tmpdir(), 'gymflow-logout-transition-' + width + '.png'), Buffer.from(capture.data, 'base64'));
+			}
+			pass(locale + ' / ' + width + 'px / safe ' + safe + ': full viewport, centered brand, readable aligned status, no overflow, reduced motion');
+		}
+	} finally {
+		if (socket?.readyState === WebSocket.OPEN) { try { await call('Browser.close'); } catch {} socket.close(); }
+		if (owned.exitCode === null) { await Promise.race([new Promise(resolve => owned.once('exit', resolve)), pause(3000)]); if (owned.exitCode === null) owned.kill(); }
+		assert.equal(path.dirname(path.resolve(temporary)), path.resolve(os.tmpdir()));
+		fs.rmSync(temporary, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+	}
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; });
