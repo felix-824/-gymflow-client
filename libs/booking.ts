@@ -61,11 +61,39 @@ export function reservationPayload(selection: BookingSelection): ReservationInpu
 	return { programId: selection.programId, reservationDate: selection.reservationDate, startTime: selection.startTime };
 }
 
+// Exact ReservationService/deriveReservationInterval rejections whose HTTP status
+// is removed by the application GraphQL formatter. Other internal errors stay unknown.
+const bookingRejectionMessages = new Set([
+	'Program not found',
+	'Trainer is unavailable on this weekday',
+	'You already have a reservation for this session',
+	'You already have an overlapping reservation',
+	'Trainer is already reserved during this slot',
+	'Trainer has a conflicting session',
+	'This group session is full',
+	'Reservation start must still be in the future',
+	'Requested slot does not match the current trainer schedule',
+	'Booking changed concurrently; reload availability and retry',
+]);
+const bookingRejectionCodes = new Set([
+	'BAD_REQUEST',
+	'BAD_USER_INPUT',
+	'GRAPHQL_PARSE_FAILED',
+	'GRAPHQL_VALIDATION_FAILED',
+	'UNAUTHENTICATED',
+	'FORBIDDEN',
+	'NOT_FOUND',
+]);
+
 export function bookingErrorKind(error: any): 'unknown' | 'conflict' | 'rejected' {
-	if (error?.networkError || !error?.graphQLErrors?.length) return 'unknown';
-	return error.graphQLErrors.some(
-		(item: any) => item.extensions?.originalError?.statusCode === 409 || item.extensions?.code === 'CONFLICT',
-	)
-		? 'conflict'
-		: 'rejected';
+	if (error?.networkError || !Array.isArray(error?.graphQLErrors) || !error.graphQLErrors.length) return 'unknown';
+	const kinds = error.graphQLErrors.map((item: any) => {
+		const code = item?.extensions?.code ?? item?.code;
+		const status = item?.extensions?.originalError?.statusCode;
+		if (status === 409 || code === 'CONFLICT') return 'conflict';
+		if ([400, 401, 403, 404, 422].includes(status) || bookingRejectionCodes.has(code)) return 'rejected';
+		if ((!code || code === 'INTERNAL_SERVER_ERROR') && bookingRejectionMessages.has(item?.message)) return 'rejected';
+		return 'unknown';
+	});
+	return kinds.every((kind: string) => kind === kinds[0]) ? kinds[0] : 'unknown';
 }

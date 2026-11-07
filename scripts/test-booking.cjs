@@ -19,6 +19,7 @@ function loadTs(file, mocks = {}, cache = new Map()) {
 		if (Object.hasOwn(mocks, name)) return mocks[name];
 		if (name.startsWith('.')) {
 			const resolved = path.resolve(path.dirname(file), name);
+			if (name.endsWith('.json')) return JSON.parse(fs.readFileSync(resolved, 'utf8'));
 			return loadTs(fs.existsSync(resolved + '.ts') ? resolved + '.ts' : resolved + '.tsx', mocks, cache);
 		}
 		return require(name);
@@ -200,7 +201,7 @@ async function integration() {
 		assert.ok([...document.querySelectorAll('.booking-slot-grid button')].every(e=>e.disabled));
 		assert.equal(requests.filter(r=>r.operationName==='CreateReservation').length,before+1);
 		fault='';release();await until(()=>document.querySelector('.booking-confirmation'));
-		assert.ok(text().includes(texts.Booking.Pending));assert.ok(!document.querySelector('a[href*="bookings"]'));
+		assert.ok(text().includes(texts.Booking.Pending));assert.equal(document.querySelectorAll('.booking-confirmation a[href="/mypage?category=myBookings"]').length,1);
 		const written=requests.filter(r=>r.operationName==='CreateReservation').at(-1).variables.input;
 		assert.deepEqual(Object.keys(written).sort(),['programId','reservationDate','startTime']);
 		pass('real PENDING create; exact payload; synchronous duplicate protection; submit freezes controls; inline receipt');
@@ -257,4 +258,355 @@ async function integration() {
 		if(previousDownload===undefined)delete process.env.MONGOMS_RUNTIME_DOWNLOAD;else process.env.MONGOMS_RUNTIME_DOWNLOAD=previousDownload;
 	}
 }
-(async()=>{unit();if(process.argv.includes('--integration'))await integration();console.log(checks+' booking checks passed.');})().catch(error=>{console.error(error);process.exitCode=1;});
+// POST-FD-C fixtures use fictional in-memory responses only. No API/database access.
+function classification() {
+	const backend = path.resolve(__dirname, '../../gymflow');
+	const backendRequire = Module.createRequire(path.join(backend, 'package.json'));
+	const { ApolloBaseDriver } = backendRequire('@nestjs/apollo/dist/drivers/apollo-base.driver.js');
+	const { GraphQLError } = backendRequire('graphql');
+	const { ConflictException, NotFoundException, BadRequestException, ForbiddenException } = backendRequire('@nestjs/common');
+	const { formatGraphqlError } = loadTs(path.join(backend, 'apps/gymflow-api/src/libs/graphql.config.ts'), {
+		'@nestjs/apollo': backendRequire('@nestjs/apollo'),
+		'@nestjs/common': backendRequire('@nestjs/common'),
+		'@nestjs/graphql': backendRequire('@nestjs/graphql'),
+		'@apollo/server/errors': backendRequire('@apollo/server/errors'),
+	});
+	const transform = ApolloBaseDriver.prototype.createTransformHttpErrorFn();
+	const normalized = (exception, production) => {
+		const wrapped = new GraphQLError(exception.message, { originalError: exception, path: ['createReservation'] });
+		return formatGraphqlError(transform(wrapped.toJSON(), wrapped), wrapped, production);
+	};
+	const conflictMessages = [
+		'Trainer is unavailable on this weekday',
+		'You already have a reservation for this session',
+		'You already have an overlapping reservation',
+		'Trainer is already reserved during this slot',
+		'Trainer has a conflicting session',
+		'This group session is full',
+		'Reservation start must still be in the future',
+		'Requested slot does not match the current trainer schedule',
+		'Booking changed concurrently; reload availability and retry',
+	];
+	const source = ['components/reservation/reservation.service.ts', 'libs/reservation.create.validation.ts']
+		.map(file => fs.readFileSync(path.join(backend, 'apps/gymflow-api/src', file), 'utf8')).join('\n');
+	for (const message of ['Program not found', ...conflictMessages]) {
+		assert(source.includes("'" + message + "'"), 'Allowlist must come from the current booking backend: ' + message);
+		for (const production of [true, false]) {
+			const error = normalized(message === 'Program not found' ? new NotFoundException(message) : new ConflictException(message), production);
+			assert.deepEqual(error.extensions, { code: 'INTERNAL_SERVER_ERROR' });
+			assert.equal(booking.bookingErrorKind({ graphQLErrors: [error] }), 'rejected', message);
+		}
+	}
+	pass('all 10 exact booking messages verified against source and real development/production error formatter without a server');
+	for (const exception of [new BadRequestException('Invalid program ID'), new ForbiddenException('Role not permitted')]) {
+		assert.equal(booking.bookingErrorKind({ graphQLErrors: [normalized(exception, true)] }), 'rejected');
+	}
+	for (const code of ['BAD_REQUEST', 'BAD_USER_INPUT', 'GRAPHQL_PARSE_FAILED', 'GRAPHQL_VALIDATION_FAILED', 'UNAUTHENTICATED', 'FORBIDDEN', 'NOT_FOUND']) {
+		assert.equal(booking.bookingErrorKind({ graphQLErrors: [{ extensions: { code } }] }), 'rejected');
+	}
+	for (const statusCode of [400, 401, 403, 404, 422]) {
+		assert.equal(booking.bookingErrorKind({ graphQLErrors: [{ extensions: { originalError: { statusCode } } }] }), 'rejected');
+	}
+	for (const error of [{ extensions: { code: 'CONFLICT' } }, { extensions: { originalError: { statusCode: 409 } } }]) {
+		assert.equal(booking.bookingErrorKind({ graphQLErrors: [error] }), 'conflict');
+	}
+	pass('surviving structured rejection codes/statuses and legacy conflict shapes preserve correction');
+	const unknown = normalized(new Error('fixture private detail'), true);
+	assert.equal(unknown.message, 'Internal server error');
+	const rejected = normalized(new BadRequestException('Invalid program ID'), true);
+	for (const error of [unknown, { message: 'This group session is full!' }, { message: 'Program not found elsewhere' },
+		{ message: 'Internal server error' }, { message: 'Unknown', extensions: { code: 'NEW_CODE' } }, null]) {
+		assert.equal(booking.bookingErrorKind({ graphQLErrors: [error] }), 'unknown');
+		assert.equal(booking.bookingErrorKind({ graphQLErrors: [rejected, error] }), 'unknown');
+		assert.equal(booking.bookingErrorKind({ graphQLErrors: [error, rejected] }), 'unknown');
+	}
+	for (const error of [{}, { graphQLErrors: [] }, { graphQLErrors: {} }, { networkError: new Error('lost'), graphQLErrors: [rejected] },
+		{ graphQLErrors: [{ extensions: { code: 'CONFLICT' } }, rejected] }]) assert.equal(booking.bookingErrorKind(error), 'unknown');
+	pass('normalized internal, near-match, malformed, mixed and transport outcomes stay uncertain in either error order');
+}
+
+async function outcomes() {
+	const { JSDOM } = require('jsdom');
+	const dom = new JSDOM('<div id="test-root"></div>', { url: 'http://localhost/program/booking?id=111111111111111111111111' });
+	const previous = Object.fromEntries(['window', 'document', 'HTMLElement', 'Node', 'fetch', 'requestAnimationFrame', 'cancelAnimationFrame'].map(key => [key, global[key]]));
+	const previousNavigator = Object.getOwnPropertyDescriptor(global, 'navigator');
+	Object.assign(global, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, Node: dom.window.Node,
+		requestAnimationFrame: callback => setTimeout(callback, 0), cancelAnimationFrame: clearTimeout,
+		fetch: async () => { throw new Error('Live network is forbidden in booking outcome fixtures'); } });
+	Object.defineProperty(global, 'navigator', { configurable: true, value: dom.window.navigator });
+	const React = require('react'), { createRoot } = require('react-dom/client'), { flushSync } = require('react-dom');
+	const { ApolloClient, ApolloProvider, InMemoryCache, ApolloLink, Observable, makeVar } = require('@apollo/client');
+	const resources = Object.fromEntries(['en', 'kr', 'ru'].map(locale => [locale, JSON.parse(fs.readFileSync(path.join(__dirname, '../public/locales', locale, 'common.json'), 'utf8'))]));
+	const labels = loadTs(path.join(__dirname, '../libs/booking-outcome-labels.ts')).bookingOutcomeLabels;
+	const i18n = require('i18next').createInstance();
+	i18n.init({ resources: Object.fromEntries(Object.entries(resources).map(([locale, common]) => [locale, { common }])), lng: 'en', ns: ['common'], defaultNS: 'common', initImmediate: false });
+	const account = { _id: '222222222222222222222222', memberType: 'USER', memberStatus: 'ACTIVE' };
+	const store = { userVar: makeVar(account), authReadyVar: makeVar(true), authErrorVar: makeVar('') };
+	const navigations = [], requests = [], markups = {};
+	const program = { _id: '111111111111111111111111', memberId: '333333333333333333333333', programName: 'Fixture training session',
+		programType: 'PT_1ON1', programStatus: 'ACTIVE', programLocation: 'SEOUL', programCategory: 'MUSCLE_GAIN', programPrice: 10000,
+		programDuration: 60, programCapacity: 1, programImages: [], programAddress: 'Fixture venue', gymId: null, gymData: null,
+		programViews: 0, programLikes: 0, programDesc: '', deletedAt: null, createdAt: '2026-01-01', updatedAt: '2026-01-01', meLiked: [],
+		memberData: { _id: '333333333333333333333333', memberType: 'TRAINER', memberNick: 'Fixture trainer', memberFullName: '', memberImage: '', memberDesc: '', memberLikes: 0, memberViews: 0 } };
+	const router = { isReady: true, query: { id: program._id }, locale: 'en', pathname: '/program/booking', push: async href => { navigations.push(href); return true; } };
+	const t = (key, options) => i18n.getFixedT(router.locale)(key, options);
+	const Link = ({ href, children, passHref, ...props }) => React.createElement('a', { ...props,
+		href: typeof href === 'string' ? href : href.pathname + '?' + new URLSearchParams(href.query),
+		onClick: event => { event.preventDefault(); void router.push(typeof href === 'string' ? href : href); } }, children);
+	const layout = loadTs(path.join(__dirname, '../libs/components/layout/LayoutBooking.tsx'), {
+		'next/head': { __esModule: true, default: () => null },
+		'../Footer': { __esModule: true, default: () => React.createElement('div', { className: 'programs-footer' }, 'GymFlow') },
+		'../program/ProgramsNavigation': {
+			ProgramsHeader: () => React.createElement('header', { className: 'programs-header' }, React.createElement('div', { className: 'programs-header-inner' }, 'GymFlow')),
+			ProgramsBottomNavigation: () => React.createElement('nav', { className: 'programs-bottom-navigation' }, ...['Home', 'Programs', 'Trainers', 'Community', 'My Page'].map(text => React.createElement('a', { key: text, href: '#' }, text))),
+		},
+	}).default;
+	let mode = 'success', available = [{ startTime: '09:00', endTime: '10:00' }, { startTime: '10:00', endTime: '11:00' }], release;
+	const client = new ApolloClient({ cache: new InMemoryCache(), link: new ApolloLink(operation => new Observable(observer => {
+		requests.push({ name: operation.operationName, variables: operation.variables });
+		const respond = () => {
+			if (operation.operationName === 'GetProgram') observer.next({ data: { getProgram: program } });
+			else if (operation.operationName === 'GetProgramAvailability') {
+				if (mode === 'availability-error') { mode = 'success'; observer.error(new Error('Fixture availability interruption')); return; }
+				observer.next({ data: { getProgramAvailability: available } });
+			} else if (operation.operationName === 'CreateReservation') {
+				const input = operation.variables.input;
+				if (mode === 'network') { observer.error(new Error('Fixture lost response')); return; }
+				if (mode === 'internal' || mode === 'mixed' || mode === 'conflict' || mode === 'business') {
+					const known = { message: 'This group session is full', extensions: { code: 'INTERNAL_SERVER_ERROR' } };
+					const unknown = { message: 'Internal server error', extensions: { code: 'INTERNAL_SERVER_ERROR' } };
+					if (mode === 'conflict' || mode === 'business') available = [{ startTime: '10:00', endTime: '11:00' }];
+					observer.next({ errors: mode === 'mixed' ? [known, unknown] : mode === 'internal' ? [unknown] : mode === 'business' ? [known] : [{ message: 'Slot changed', extensions: { code: 'CONFLICT' } }] });
+				} else observer.next({ data: { createReservation: mode === 'bad-receipt' ? null : { ...input, _id: '444444444444444444444444', endTime: input.startTime === '09:00' ? '10:00' : '11:00', reservationStatus: 'PENDING' } } });
+			} else throw new Error('Unexpected fixture operation: ' + operation.operationName);
+			observer.complete();
+		};
+		if (mode === 'hold' && operation.operationName === 'CreateReservation') release = respond;
+		else setTimeout(respond, 0);
+	})) });
+	const Page = loadTs(path.join(__dirname, '../pages/program/booking.tsx'), {
+		'next/router': { useRouter: () => router }, 'next/link': { __esModule: true, default: Link },
+		'next-i18next': { useTranslation: () => ({ t }) }, 'next-i18next/serverSideTranslations': { serverSideTranslations: async () => ({}) },
+		'../../libs/components/layout/LayoutBooking': { __esModule: true, default: layout }, '../../apollo/store': store,
+		'../../libs/auth': { getJwtToken: () => '', updateUserInfo: async () => {} }, '../../libs/config': { REACT_APP_API_URL: '' },
+	}).default;
+	let root = createRoot(document.getElementById('test-root'));
+	const tick = () => new Promise(resolve => setTimeout(resolve, 15));
+	const until = async predicate => { for (let n = 0; !predicate(); n++) { assert(n < 400, 'Fixture did not settle: ' + document.body.textContent); await tick(); } };
+	const render = () => flushSync(() => root.render(React.createElement(ApolloProvider, { client }, React.createElement(Page))));
+	const mount = async () => { flushSync(() => root.unmount()); root = createRoot(document.getElementById('test-root')); await client.clearStore(); render(); };
+	const click = selector => { const element = document.querySelector(selector); assert(element, selector); flushSync(() => element.click()); };
+	const writes = () => requests.filter(request => request.name === 'CreateReservation');
+	const select = async () => {
+		await until(() => document.querySelector('.booking-date-strip button:nth-child(2)'));
+		click('.booking-date-strip button:nth-child(2)');
+		await until(() => document.querySelector('.booking-slot-grid button'));
+		click('.booking-slot-grid button'); await until(() => !document.querySelector('.booking-primary').disabled);
+	};
+	const capture = key => {
+		const muiCss = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules].map(rule => rule.cssText)).join('\n');
+		markups[key] = '<style>' + muiCss + '</style>' + document.getElementById('pc-wrap').outerHTML;
+	};
+	const assertActions = (selector, label) => {
+		const links = [...document.querySelectorAll(selector + ' .booking-outcome-actions a')];
+		assert.equal(links.length, 2);
+		assert.equal(links[0].getAttribute('href'), '/mypage?category=myBookings');
+		assert.equal(links[0].textContent, label);
+		assert(links[0].classList.contains('booking-outcome-primary'));
+		assert.equal(links[1].getAttribute('href'), '/program/detail?id=' + program._id);
+		assert.equal(document.querySelectorAll('a[href="/mypage?category=myBookings"]').length, 1);
+		assert(!document.querySelector(selector + ' a button, ' + selector + ' button a'));
+	};
+	try {
+		store.authReadyVar(false); render(); await until(() => document.body.textContent.includes(t('Booking.Initializing'))); assert.equal(requests.length, 0);
+		store.authReadyVar(true); store.userVar({ ...account, _id: '' }); render();
+		assert.equal(document.querySelector('a[href*="/account/join"]').getAttribute('href'), '/account/join?referrer=' + encodeURIComponent('/program/booking?id=' + program._id));
+		for (const memberType of ['TRAINER', 'ADMIN']) { store.userVar({ ...account, memberType }); render(); assert(document.body.textContent.includes(t('Booking.USER only'))); }
+		assert.equal(requests.length, 0); store.userVar(account);
+		pass('database-free restoration, guest exact referrer and TRAINER/ADMIN denial issue no booking requests');
+		for (const locale of ['en', 'kr', 'ru']) {
+			router.locale = locale; mode = 'hold'; await mount(); await select();
+			const before = writes().length; const button = document.querySelector('.booking-primary');
+			flushSync(() => { button.click(); button.click(); }); await until(() => Boolean(release));
+			assert.equal(writes().length, before + 1);
+			assert([...document.querySelectorAll('.booking-date-strip button, .booking-slot-grid button')].every(element => element.disabled));
+			mode = 'success'; release(); release = null; await until(() => document.querySelector('.booking-confirmation'));
+			await until(() => document.activeElement?.id === 'booking-success-title');
+			assertActions('.booking-confirmation', labels(locale).viewBookings);
+			assert(document.body.textContent.includes(t('Booking.Request received')));
+			assert(document.body.textContent.includes(t('Booking.Pending')));
+			assert(!document.querySelector('.booking-primary, .booking-workspace'));
+			assert.equal(navigations.length, 0); assert.equal(writes().length, before + 1);
+			assert.deepEqual(Object.keys(writes().at(-1).variables.input).sort(), ['programId', 'reservationDate', 'startTime']);
+			capture('success-' + locale);
+			pass(locale + ' USER receipt retains heading focus/PENDING, exact actions, no redirect or second submit; rapid clicks dispatch once');
+		}
+		for (const locale of ['en', 'kr', 'ru']) {
+			router.locale = locale; mode = 'internal'; await mount(); await select(); const before = writes().length;
+			click('.booking-primary'); await until(() => document.querySelector('.booking-outcome-guidance'));
+			assertActions('.booking-notice', labels(locale).checkBookings);
+			assert.equal(document.querySelector('.booking-outcome-guidance').textContent, labels(locale).checkBeforeRetry);
+			assert(document.body.textContent.includes(t('Booking.Network outcome unknown')));
+			assert(!document.body.textContent.includes(t('Booking.Request rejected')));
+			assert(!document.querySelector('.booking-notice button'));
+			assert([...document.querySelectorAll('.booking-date-strip button, .booking-slot-grid button, .booking-primary')].every(element => element.disabled));
+			click('.booking-primary'); await tick(); assert.equal(writes().length, before + 1);
+			capture('unknown-' + locale);
+			pass(locale + ' normalized internal outcome has one Check My Bookings action/guidance, frozen controls and no mutation Retry');
+		}
+		router.locale = 'en';
+		for (const failure of ['network', 'mixed', 'bad-receipt']) {
+			mode = failure; await mount(); await select(); click('.booking-primary'); await until(() => document.querySelector('.booking-outcome-guidance'));
+			assertActions('.booking-notice', labels('en').checkBookings); assert(document.querySelector('.booking-primary').disabled);
+			pass(failure + ' outcome stays uncertain and locked');
+		}
+		for (const failure of ['conflict', 'business']) {
+			available = [{ startTime: '09:00', endTime: '10:00' }, { startTime: '10:00', endTime: '11:00' }];
+			mode = failure; await mount(); await select(); const reads = requests.filter(request => request.name === 'GetProgramAvailability').length;
+			click('.booking-primary'); await until(() => document.querySelector('.booking-notice') && document.querySelectorAll('.booking-slot-grid button').length === 1);
+			assert(document.body.textContent.includes(t(failure === 'conflict' ? 'Booking.Slot changed' : 'Booking.Request rejected')));
+			assert(!document.querySelector('.booking-outcome-guidance'));
+			assert(!document.querySelector('.booking-slot-grid [aria-pressed="true"]'));
+			assert(requests.filter(request => request.name === 'GetProgramAvailability').length > reads);
+			await until(() => !document.querySelector('.booking-slot-grid button').disabled);
+			mode = 'success'; click('.booking-slot-grid button'); await until(() => !document.querySelector('.booking-primary').disabled);
+			click('.booking-primary'); await until(() => document.querySelector('.booking-confirmation'));
+			pass(failure + ' refreshes authoritative slots, clears selection and permits a corrected explicit submission');
+		}
+		mode = 'success'; await mount(); await select();
+		click('.booking-date-strip button:nth-child(3)'); await until(() => document.querySelector('.booking-slot-grid button') && !document.querySelector('.booking-slot-grid [aria-pressed="true"]'));
+		assert(document.querySelector('.booking-primary').disabled);
+		mode = 'availability-error'; click('.booking-date-strip button:nth-child(4)'); await until(() => document.querySelector('.booking-slot-state button'));
+		const beforeRetry = writes().length; click('.booking-slot-state button'); await until(() => document.querySelector('.booking-slot-grid button'));
+		assert.equal(writes().length, beforeRetry); assert(document.querySelector('.booking-primary').disabled);
+		pass('date changes clear selection; availability Retry only reads and does not auto-select or mutate');
+		assert.deepEqual(labels('unsupported'), labels('en'));
+		for (const locale of ['en', 'kr', 'ru']) {
+			assert.deepEqual(Object.keys(labels(locale)).sort(), ['checkBeforeRetry', 'checkBookings', 'viewBookings']);
+			assert(Object.values(labels(locale)).every(value => typeof value === 'string' && value.trim() && !value.includes('{{')));
+		}
+		await authNonReplay();
+		if (process.argv.includes('--browser')) await browserOutcomes(markups);
+	} finally {
+		root.unmount(); client.stop(); dom.window.close(); Object.assign(global, previous);
+		if (previousNavigator) Object.defineProperty(global, 'navigator', previousNavigator); else delete global.navigator;
+	}
+}
+
+async function authNonReplay() {
+	const { gql } = require('@apollo/client');
+	const previousFetch = global.fetch;
+	let dispatched = 0, renewed = 0;
+	global.fetch = async () => {
+		dispatched++;
+		return new Response(JSON.stringify({ errors: [{ message: 'Expired', extensions: { code: 'UNAUTHENTICATED', reason: 'ACCESS_TOKEN_EXPIRED' } }] }), { headers: { 'Content-Type': 'application/json' } });
+	};
+	const { initializeApollo } = loadTs(path.join(__dirname, '../apollo/client.ts'), {
+		'../libs/auth': { ensureAccessToken: async () => 'fixture-old', getAuthGeneration: () => 1, getJwtToken: () => 'fixture-old',
+			invalidateSession: async () => {}, isAuthenticationError: () => false, renewExpiredAccessToken: async () => { renewed++; return 'fixture-renewed'; }, updateUserInfo: async () => {} },
+		'../libs/config': { getApiGraphqlUrl: () => 'http://fixture.invalid/graphql' }, '../libs/sweetAlert': { sweetErrorAlert: () => {} },
+	});
+	const client = initializeApollo();
+	try {
+		await assert.rejects(client.mutate({ mutation: gql`mutation CreateReservation($input: ReservationInput!) { createReservation(input: $input) { _id } }`, variables: { input: { programId: 'fixture', reservationDate: '2027-01-01', startTime: '09:00' } } }));
+		assert.equal(dispatched, 1); assert.equal(renewed, 1);
+		pass('actual Apollo auth link renews an expired session without replaying createReservation; in-memory transport only');
+	} finally { client.stop(); global.fetch = previousFetch; }
+}
+
+async function browserOutcomes(markups) {
+	const os = require('node:os'), { pathToFileURL } = require('node:url');
+	const { spawn } = require('node:child_process'), WebSocket = require('ws'), sass = require('sass');
+	const base = path.resolve(__dirname, '..');
+	const css = ['app.scss', 'pc/main.scss', 'mobile/main.scss'].map(file => sass.renderSync({
+		file: path.join(base, 'scss', file), silenceDeprecations: ['legacy-js-api', 'import', 'global-builtin', 'color-functions'],
+		importer: url => url.startsWith('/scss/') ? { file: path.join(base, url.slice(1)) } : null,
+	}).css.toString()).join('\n').replace(/@import[^;]+;/g, '');
+	pass('application desktop/mobile SCSS entry points compile with outcome-only styles');
+	const browser = process.env.GYMFLOW_QA_BROWSER;
+	assert(browser && fs.existsSync(browser), '--browser requires GYMFLOW_QA_BROWSER');
+	const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'gymflow-booking-outcomes-'));
+	const processHandle = spawn(browser, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+		'--remote-debugging-port=0', '--user-data-dir=' + path.join(temporary, 'profile'), 'about:blank'], { stdio: 'ignore', windowsHide: true });
+	let socket, serial = 0;
+	const pending = new Map(), pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+	const call = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+		const id = ++serial, timer = setTimeout(() => { pending.delete(id); reject(new Error('Browser timeout: ' + method)); }, 15000);
+		pending.set(id, { resolve: value => { clearTimeout(timer); resolve(value); }, reject: error => { clearTimeout(timer); reject(error); } });
+		socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+	});
+	try {
+		const portFile = path.join(temporary, 'profile', 'DevToolsActivePort');
+		for (let n = 0; !fs.existsSync(portFile) && n < 100; n++) await pause(100);
+		assert(fs.existsSync(portFile), 'Owned browser debugging endpoint');
+		const [port, endpoint] = fs.readFileSync(portFile, 'utf8').trim().split(/\r?\n/);
+		socket = new WebSocket('ws://127.0.0.1:' + port + endpoint);
+		await new Promise((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
+		socket.on('message', raw => {
+			const message = JSON.parse(raw), task = pending.get(message.id);
+			if (!task) return; pending.delete(message.id);
+			if (message.error) task.reject(new Error(message.error.message)); else task.resolve(message.result);
+		});
+		const { targetId } = await call('Target.createTarget', { url: 'about:blank' });
+		const { sessionId } = await call('Target.attachToTarget', { targetId, flatten: true });
+		await call('Page.enable', {}, sessionId);
+		for (const [state, markup] of Object.entries(markups)) for (const width of [390, 768, 1440]) for (const safe of [0, 34]) {
+			const file = path.join(temporary, state + '-' + width + '-' + safe + '.html');
+			// No app assets or HTTP: snapshots contain rendered React output and compiled styles.
+			fs.writeFileSync(file, '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'"><style>' +
+				css.replace(/env\(safe-area-inset-bottom(?:,\s*0px)?\)/g, safe + 'px') + '</style>' + markup.replace(/src="[^"]*"/g, '') +
+				'<script>document.addEventListener("click",event=>{const link=event.target.closest(".booking-outcome-actions a");if(link){event.preventDefault();window.activatedBookingHref=link.getAttribute("href");}})</script>');
+			await call('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: false }, sessionId);
+			await call('Page.navigate', { url: pathToFileURL(file).href }, sessionId);
+			let ready = false;
+			for (let n = 0; !ready && n < 100; n++) {
+				try { const result = await call('Runtime.evaluate', { expression: 'document.readyState === "complete" && Boolean(document.querySelector(".booking-outcome-actions"))', returnByValue: true }, sessionId); ready = result.result.value; } catch {}
+				if (!ready) await pause(50);
+			}
+			assert(ready, state + ' loaded');
+			const measured = await call('Runtime.evaluate', { expression: `(async()=>{
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  const actions=document.querySelector('.booking-outcome-actions'),links=[...actions.querySelectorAll('a')];
+  window.scrollTo(0,document.documentElement.scrollHeight);
+  const nav=document.querySelector('.programs-bottom-navigation'),submit=document.querySelector('.booking-mobile-action');
+  return {width:innerWidth,overflow:document.documentElement.scrollWidth>innerWidth,
+   actions:links.map(a=>({href:a.getAttribute('href'),width:a.getBoundingClientRect().width,height:a.getBoundingClientRect().height,clipped:a.scrollWidth>a.clientWidth+1||a.scrollHeight>a.clientHeight+1})),
+   clearance:Math.min(nav.getBoundingClientRect().top,submit?submit.getBoundingClientRect().top:Infinity)-actions.getBoundingClientRect().bottom,nav:getComputedStyle(nav).position,
+   primary:getComputedStyle(links[0]).backgroundColor,secondary:getComputedStyle(links[1]).backgroundColor};
+ })()`, awaitPromise: true, returnByValue: true }, sessionId);
+			const result = measured.result.value;
+			assert.equal(result.width, width); assert(!result.overflow, JSON.stringify({ state, width, result }));
+			assert.equal(result.actions.length, 2); assert.equal(result.actions[0].href, '/mypage?category=myBookings');
+			assert.notEqual(result.primary, result.secondary);
+			for (const action of result.actions) { assert(action.height >= 44 && action.width >= 44); assert(!action.clipped, JSON.stringify({ state, width, result })); }
+			if (width === 390) { assert.equal(result.nav, 'fixed'); assert(result.clearance >= 16, JSON.stringify({ state, width, result })); }
+			// Start immediately before the outcome links; real browser Tab/Enter must reach/activate them.
+			await call('Runtime.evaluate', { expression: `(()=>{const marker=document.createElement('span');marker.tabIndex=0;document.querySelector('.booking-outcome-actions').prepend(marker);marker.focus();})()` }, sessionId);
+			await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 }, sessionId);
+			await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 }, sessionId);
+			let focus = await call('Runtime.evaluate', { expression: `({href:document.activeElement.getAttribute('href'),outline:getComputedStyle(document.activeElement).outlineStyle})`, returnByValue: true }, sessionId);
+			assert.equal(focus.result.value.href, '/mypage?category=myBookings'); assert.equal(focus.result.value.outline, 'solid');
+			await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }, sessionId);
+			await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }, sessionId);
+			focus = await call('Runtime.evaluate', { expression: 'window.activatedBookingHref', returnByValue: true }, sessionId);
+			assert.equal(focus.result.value, '/mypage?category=myBookings');
+			await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 }, sessionId);
+			await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 }, sessionId);
+			focus = await call('Runtime.evaluate', { expression: `document.activeElement.getAttribute('href')`, returnByValue: true }, sessionId);
+			assert.equal(focus.result.value, '/program/detail?id=111111111111111111111111');
+			if (safe === 0 && state.endsWith('-en') && (width === 390 || width === 1440)) {
+				await call('Runtime.evaluate', { expression: (state.startsWith('unknown') ? "document.querySelector('.booking-notice').scrollIntoView({block:'center'});" : 'window.scrollTo(0,0);') + 'document.activeElement.blur()' }, sessionId);
+				const screenshot = await call('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false }, sessionId);
+				fs.writeFileSync(path.join(os.tmpdir(), 'gymflow-post-fdc-' + state + '-' + width + '.png'), Buffer.from(screenshot.data, 'base64'));
+			}
+			pass(state + ' / ' + width + 'px / safe ' + safe + ': exact CTA, no clipping/overflow, 44px targets, keyboard focus/Enter and mobile clearance');
+		}
+	} finally {
+		if (socket?.readyState === WebSocket.OPEN) { try { await call('Browser.close'); } catch {} socket.close(); }
+		if (processHandle.exitCode === null) { await Promise.race([new Promise(resolve => processHandle.once('exit', resolve)), pause(3000)]); if (processHandle.exitCode === null) processHandle.kill(); }
+		assert.equal(path.dirname(path.resolve(temporary)), path.resolve(os.tmpdir()));
+		fs.rmSync(temporary, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+	}
+}
+
+(async()=>{unit();classification();await outcomes();if(process.argv.includes('--integration'))await integration();console.log(checks+' booking checks passed.');})().catch(error=>{console.error(error);process.exitCode=1;});

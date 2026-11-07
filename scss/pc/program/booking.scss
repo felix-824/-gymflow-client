@@ -550,6 +550,35 @@
 		max-width: 640px;
 		padding-block: 72px;
 	}
+	.booking-outcome-guidance {
+		margin-top: 8px;
+	}
+	.booking-outcome-actions {
+		justify-content: flex-start;
+		gap: 12px 20px;
+		a {
+			max-width: 100%;
+			margin-top: 0;
+			padding: 12px 0;
+			box-sizing: border-box;
+			line-height: 1.5;
+			white-space: normal;
+			overflow-wrap: anywhere;
+		}
+		a.booking-outcome-primary {
+			justify-content: center;
+			min-height: 48px;
+			padding: 12px 20px;
+			border-radius: 28px;
+			background: #eb6753;
+			color: #12151d;
+			text-align: center;
+			text-decoration: none;
+		}
+		a.booking-outcome-primary:hover {
+			background: #df5c49;
+		}
+	}
 	.booking-success-icon {
 		color: #a53425;
 		font-size: 40px;

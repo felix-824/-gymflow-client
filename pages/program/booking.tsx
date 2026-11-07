@@ -29,6 +29,7 @@ import { AvailableSlot, BookingSelection, ReservationReceipt } from '../../libs/
 import { ProgramAvailabilityInquiry, ReservationInput } from '../../libs/types/reservation/reservation.input';
 import { REACT_APP_API_URL } from '../../libs/config';
 import { formatterStr } from '../../libs/utils';
+import { bookingOutcomeLabels } from '../../libs/booking-outcome-labels';
 import {
 	addBookingDays,
 	bookingErrorKind,
@@ -87,6 +88,7 @@ const BookingContent = ({ program }: { program: Program }) => {
 	const { t } = useTranslation('common');
 	const router = useRouter();
 	const locale = router.locale ?? 'en';
+	const outcomeLabels = bookingOutcomeLabels(locale);
 	const user = useReactiveVar(userVar);
 	const authReady = useReactiveVar(authReadyVar);
 	const authError = useReactiveVar(authErrorVar);
@@ -303,9 +305,11 @@ const BookingContent = ({ program }: { program: Program }) => {
 							<dd>{t('Booking.Pending')}</dd>
 						</div>
 					</dl>
-					<div className="booking-state-actions">
+					<div className="booking-state-actions booking-outcome-actions">
+						<Link className="booking-outcome-primary" href="/mypage?category=myBookings">
+							{outcomeLabels.viewBookings}
+						</Link>
 						<Link href={detailHref}>{t('Booking.Back to Program')}</Link>
-						<Link href="/program">{t('Program detail.Browse programs')}</Link>
 					</div>
 				</section>
 			) : (
@@ -525,7 +529,17 @@ const BookingContent = ({ program }: { program: Program }) => {
 											: 'Booking.Request rejected',
 									)}
 								</p>
-								{notice === 'unknown' && <Link href={detailHref}>{t('Booking.Back to Program')}</Link>}
+								{notice === 'unknown' && (
+									<>
+										<p className="booking-outcome-guidance">{outcomeLabels.checkBeforeRetry}</p>
+										<div className="booking-state-actions booking-outcome-actions">
+											<Link className="booking-outcome-primary" href="/mypage?category=myBookings">
+												{outcomeLabels.checkBookings}
+											</Link>
+											<Link href={detailHref}>{t('Booking.Back to Program')}</Link>
+										</div>
+									</>
+								)}
 							</div>
 						)}
 						<section className="booking-summary" aria-label={t('Booking.Booking Summary')}>
