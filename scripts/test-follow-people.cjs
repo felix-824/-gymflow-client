@@ -205,7 +205,9 @@ async function main() {
  const pageFile='pages/mypage/index.tsx'; const originalSource=execFileSync('git',['show','HEAD:'+pageFile],{cwd:base,encoding:'utf8'});
  const originalPage=load(pageFile,{[path.resolve(base,pageFile)]:originalSource}).default;
  let comparisons=0;
- for(const role of ['USER','TRAINER','ADMIN']) for(device of ['desktop','mobile']) for(const category of ['myProfile','myBookings','myFavorites','myArticles','writeArticle','editArticle','myPrograms','addProgram','trainerApplication','trainerReservations','trainerDashboard','trainerSchedule','gymAccess','recentlyVisited']) {
+ for(const role of ['USER','TRAINER','ADMIN']) for(device of ['desktop','mobile']) for(const category of ['myProfile','myBookings','myFavorites','myArticles','writeArticle','editArticle','myPrograms','addProgram','trainerApplication','trainerReservations','trainerDashboard','trainerSchedule','gymAccess']) {
+  // History and wrong-role Add Program now have explicit surfaces (POST-FD-B fixtures cover them).
+  if(category==='addProgram' && role!=='TRAINER') continue;
   peopleReset(); user.memberType=role; router.query={category};
   assert.equal(renderToStaticMarkup(React.createElement(MyPage)),renderToStaticMarkup(React.createElement(originalPage)),role+' '+device+' '+category); comparisons++;
  }

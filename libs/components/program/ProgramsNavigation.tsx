@@ -19,6 +19,8 @@ import { REACT_APP_API_URL } from '../../config';
 import GlobalProgramSearch from '../GlobalProgramSearch';
 import { isActiveAdmin } from '../../admin-workspace';
 import { adminWorkspaceLabels } from '../../admin-workspace-labels';
+import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
+import { recentlyVisitedLabels } from '../../recently-visited-labels';
 
 const programDestinations = [
 	{ label: 'Home', href: '/', icon: HomeOutlinedIcon },
@@ -178,6 +180,12 @@ export const ProgramsHeader = () => {
 					<AccountCircleOutlinedIcon />
 					{accountLabel}
 				</MenuItem>
+				{user.memberStatus === 'ACTIVE' && ['USER', 'TRAINER'].includes(user.memberType) && (
+					<MenuItem component={Link} href="/mypage?category=recentlyVisited" onClick={() => setAccountAnchor(null)}>
+						<HistoryOutlinedIcon />
+						{recentlyVisitedLabels(router.locale).title}
+					</MenuItem>
+				)}
 				<MenuItem
 					onClick={() => {
 						setAccountAnchor(null);

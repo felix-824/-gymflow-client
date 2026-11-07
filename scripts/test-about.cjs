@@ -92,7 +92,7 @@ if (process.argv.includes('--compare-head')) {
 	const before = load(file, { [path.resolve(base, file)]: original }).default;
 	const content = () => React.createElement('div', { id: 'unrelated-content' }, 'Preserved page');
 	const cases = ['/program', '/program/detail', '/gym', '/gym/detail', '/trainer', '/trainer/detail', '/community', '/community/detail', '/help', '/account/join', '/member', '/cs'];
-	for (const category of [undefined, 'myProfile', 'myBookings', 'myFavorites', 'writeArticle', 'editArticle', 'myArticles', 'trainerApplication', 'trainerDashboard', 'myPrograms', 'addProgram', 'gymAccess', 'trainerReservations', 'trainerSchedule', 'recentlyVisited', 'followers', 'followings']) cases.push(['/mypage', category]);
+	for (const category of [undefined, 'myProfile', 'myBookings', 'myFavorites', 'writeArticle', 'editArticle', 'myArticles', 'trainerApplication', 'trainerDashboard', 'myPrograms', 'addProgram', 'gymAccess', 'trainerReservations', 'trainerSchedule', 'followers', 'followings']) cases.push(['/mypage', category]);
 	let comparisons = 0;
 	for (const role of ['', 'USER', 'TRAINER', 'ADMIN']) {
 		user = { _id: role ? 'a'.repeat(24) : '', memberType: role, memberStatus: 'ACTIVE' };

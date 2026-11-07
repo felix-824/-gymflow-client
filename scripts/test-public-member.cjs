@@ -202,7 +202,7 @@ async function main() {
 	const originalLayout = load(layoutFile, { [path.resolve(base, layoutFile)]: headLayout }).default;
 	const content = () => React.createElement('div', null, 'Unchanged surface');
 	const entries = ['/program', '/program/detail', '/gym', '/gym/detail', '/trainer', '/trainer/detail', '/community', '/community/detail', '/help', '/account/join', '/about', '/cs'];
-	for (const category of [undefined, 'myProfile', 'myBookings', 'myFavorites', 'writeArticle', 'editArticle', 'myArticles', 'trainerApplication', 'trainerDashboard', 'myPrograms', 'addProgram', 'gymAccess', 'trainerReservations', 'trainerSchedule', 'recentlyVisited']) entries.push(['/mypage', category]);
+	for (const category of [undefined, 'myProfile', 'myBookings', 'myFavorites', 'writeArticle', 'editArticle', 'myArticles', 'trainerApplication', 'trainerDashboard', 'myPrograms', 'addProgram', 'gymAccess', 'trainerReservations', 'trainerSchedule']) entries.push(['/mypage', category]);
 	let comparisons = 0;
 	for (const role of ['', 'USER', 'TRAINER', 'ADMIN']) for (const entry of entries) for (width of [1440, 1024, 390]) {
 		user = { _id: role ? id : '', memberType: role, memberStatus: 'ACTIVE' }; device = width === 390 ? 'mobile' : 'desktop';

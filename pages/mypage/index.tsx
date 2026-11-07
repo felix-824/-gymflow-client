@@ -1,8 +1,6 @@
 import React, { useEffect } from 'react';
 import { useRouter } from 'next/router';
 import { NextPage } from 'next';
-import { Stack } from '@mui/material';
-import useDeviceDetect from '../../libs/hooks/useDeviceDetect';
 import withLayoutBasic from '../../libs/components/layout/LayoutBasic';
 import MyPrograms from '../../libs/components/mypage/MyPrograms';
 import MyFavorites from '../../libs/components/mypage/MyFavorites';
@@ -13,7 +11,6 @@ import TrainerApplication from '../../libs/components/mypage/TrainerApplication'
 import MyArticles from '../../libs/components/mypage/MyArticles';
 import { useReactiveVar } from '@apollo/client';
 import { userVar, authReadyVar, authErrorVar } from '../../apollo/store';
-import MyMenu from '../../libs/components/mypage/MyMenu';
 import WriteArticle from '../../libs/components/mypage/WriteArticle';
 import EditArticle from '../../libs/components/mypage/EditArticle';
 import TrainerSchedule from '../../libs/components/mypage/TrainerSchedule';
@@ -30,8 +27,32 @@ import { i18n, useTranslation } from 'next-i18next';
 import Link from 'next/link';
 import MemberFollowPage from '../../libs/components/mypage/MemberFollowPage';
 import { serverSideTranslations } from 'next-i18next/serverSideTranslations';
-import { adminMyPageRedirect } from '../../libs/admin-workspace';
+import { adminMyPageRedirect, isActiveAdmin } from '../../libs/admin-workspace';
 import { adminWorkspaceLabels } from '../../libs/admin-workspace-labels';
+import { isMyPageCategory } from '../../libs/my-page';
+import { recentlyVisitedLabels } from '../../libs/recently-visited-labels';
+
+function MyPageRecovery() {
+	const router = useRouter();
+	const labels = recentlyVisitedLabels(router.locale);
+	const user = useReactiveVar(userVar);
+	const ready = useReactiveVar(authReadyVar);
+	const error = useReactiveVar(authErrorVar);
+	const signedIn = Boolean(user._id && user.memberStatus === 'ACTIVE');
+	return <div id="my-page-recovery" className="account-history-page">
+		{!ready || !router.isReady ? <p className="history-state" role="status">{labels.restoring}</p> : error ? (
+			<div className="history-state" role="alert"><p>{labels.sessionError}</p><Button onClick={() => void updateUserInfo()}>{labels.retry}</Button></div>
+		) : !signedIn ? (
+			<div className="history-state"><h1>{labels.account}</h1><p>{labels.signInCopy}</p>
+				<Link className="history-action" href={{ pathname: '/account/join', query: { referrer: '/mypage?category=myProfile' } }}>{labels.signIn}</Link>
+			</div>
+		) : (
+			<div className="history-state"><h1>{labels.unavailableTitle}</h1><p>{labels.unavailableCopy}</p>
+				<Link className="history-action" href={isActiveAdmin(user) ? '/_admin' : '/mypage?category=myProfile'}>{isActiveAdmin(user) ? labels.admin : labels.profile}</Link>
+			</div>
+		)}
+	</div>;
+}
 
 export const getStaticProps = async ({ locale }: any) => {
 	if (process.env.NODE_ENV === 'development') await i18n?.reloadResources(locale, ['trainer-application', 'trainer-gym-access', 'gyms', 'reservation-venue']);
@@ -44,12 +65,12 @@ export const getStaticProps = async ({ locale }: any) => {
 
 const MyPage: NextPage = () => {
 	const { t } = useTranslation('common');
-	const device = useDeviceDetect();
 	const user = useReactiveVar(userVar);
 const authReady = useReactiveVar(authReadyVar);
 const authError = useReactiveVar(authErrorVar);
 	const router = useRouter();
 	const category: any = router.query?.category ?? 'myProfile';
+	const invalidCategory = !isMyPageCategory(router.query.category);
 	const adminEntry = adminMyPageRedirect(category, user);
 	useEffect(() => {
 		if (router.isReady && authReady && !authError && adminEntry) void router.replace('/_admin');
@@ -57,8 +78,8 @@ const authError = useReactiveVar(authErrorVar);
 
 	/** LIFECYCLES **/
 	useEffect(() => {
-		if (router.isReady && category !== 'followers' && category !== 'followings' && category !== 'gymAccess' && category !== 'trainerApplication' && category !== 'writeArticle' && category !== 'editArticle' && category !== 'myArticles' && category !== 'myProfile' && category !== 'myFavorites' && category !== 'myBookings' && category !== 'trainerReservations' && category !== 'trainerDashboard' && authReady && !authError && !user._id) router.push('/').then();
-	}, [user, authReady, authError, router, category]);
+		if (!invalidCategory && category !== 'recentlyVisited' && router.isReady && category !== 'followers' && category !== 'followings' && category !== 'gymAccess' && category !== 'trainerApplication' && category !== 'writeArticle' && category !== 'editArticle' && category !== 'myArticles' && category !== 'myProfile' && category !== 'myFavorites' && category !== 'myBookings' && category !== 'trainerReservations' && category !== 'trainerDashboard' && authReady && !authError && !user._id) router.push('/').then();
+	}, [user, authReady, authError, router, category, invalidCategory]);
 
 	if (adminEntry) {
 		const labels = adminWorkspaceLabels(router.locale);
@@ -72,6 +93,7 @@ const authError = useReactiveVar(authErrorVar);
 	if (category === 'myArticles') return <MyArticles />;
 	if (category === 'myPrograms') return <MyPrograms />;
 	if (category === 'myFavorites') return <MyFavorites />;
+	if (category === 'recentlyVisited') return <RecentlyVisited />;
 	if (category === 'myBookings') return <MyBookings />;
 	if (category === 'trainerApplication') return <TrainerApplication />;
 	if (category === 'trainerReservations') return <TrainerReservations />;
@@ -111,6 +133,7 @@ const authError = useReactiveVar(authErrorVar);
 	}
 
 	if (category === 'followers' || category === 'followings') return <MemberFollowPage direction={category} />;
+	if (invalidCategory) return <MyPageRecovery />;
 
 	if (authError) return <p role='alert'>{authError}</p>;
 if (!authReady || !user._id) return <p>Loading profile...</p>;
@@ -122,37 +145,8 @@ if (category === 'trainerSchedule') {
 		</div>
 	);
 }
-if (user.memberType === 'TRAINER' && category === 'addProgram') return <AddProgram />;
-if (device === 'mobile') {
-		return <div>MY PAGE{user.memberType === 'TRAINER' && (
-			<><p><Link passHref href="/mypage?category=trainerSchedule" style={{ display: 'inline-flex', minHeight: 44, padding: '12px 20px' }}>{t('Trainer schedule.Schedule')}</Link></p>
-			{user.memberStatus === 'ACTIVE' && <p><Link href="/mypage?category=gymAccess" style={{ display: 'inline-flex', minHeight: 44, padding: '12px 20px' }}>{t('trainer-gym-access:Title')}</Link></p>}
-			<p><Link passHref href="/mypage?category=trainerReservations" style={{ display: 'inline-flex', minHeight: 44, padding: '12px 20px' }}>{t('Trainer schedule.Reservations')}</Link></p></>
-		)}{user.memberType === 'USER' && (
-			<p><Link passHref href="/mypage?category=myBookings" style={{ display: 'inline-flex', minHeight: 44, padding: '12px 20px' }}>{t('MyBookings.Title')}</Link></p>
-		)}</div>;
-	} else {
-		return (
-			<div id="my-page" style={{ position: 'relative' }}>
-				<div className="container">
-					<Stack className={'my-page'}>
-						<Stack className={'back-frame'}>
-							<Stack className={'left-config'}>
-								<MyMenu />
-							</Stack>
-							<Stack className="main-config" mb={'76px'}>
-								<Stack className={'list-config'}>
-									{category === 'addProgram' && <AddProgram />}
-									{category === 'recentlyVisited' && <RecentlyVisited />}
-									{category === 'myProfile' && <MyProfile />}
-								</Stack>
-							</Stack>
-						</Stack>
-					</Stack>
-				</div>
-			</div>
-		);
-	}
+if (category === 'addProgram') return <AddProgram />;
+return <MyPageRecovery />;
 };
 
 export default withLayoutBasic(MyPage);
