@@ -14,6 +14,11 @@ const pass = (name) => {
 function loadTs(file, mocks = {}, cache = new Map()) {
 	file = path.resolve(file);
 	if (cache.has(file)) return cache.get(file);
+	if (file.endsWith('.json')) {
+		const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+		cache.set(file, data);
+		return data;
+	}
 	const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
 		fileName: file,
 		compilerOptions: {
@@ -30,6 +35,7 @@ function loadTs(file, mocks = {}, cache = new Map()) {
 		if (name.endsWith('.css') || name.startsWith('swiper/css')) return {};
 		if (name.startsWith('.')) {
 			const resolved = path.resolve(path.dirname(file), name);
+			if (resolved.endsWith('.json') && fs.existsSync(resolved)) return loadTs(resolved, mocks, cache);
 			return loadTs(fs.existsSync(resolved + '.ts') ? resolved + '.ts' : resolved + '.tsx', mocks, cache);
 		}
 		return require(name);
@@ -95,9 +101,32 @@ function unit() {
 	const page = fs.readFileSync(path.join(__dirname, '../pages/mypage/index.tsx'), 'utf8');
 	assert.match(page, /category === 'trainerApplication'\) return <TrainerApplication/);
 	assert.match(page, /category !== 'trainerApplication'/);
-	assert.match(page, /serverSideTranslations\(locale, \['common', 'trainer-application', 'trainer-gym-access', 'gyms'\]/);
+	const namespaces = page.match(/serverSideTranslations\(locale, \[([^\]]+)\]/);
+	assert(namespaces, 'My Page must load translation namespaces');
+	const loadedNamespaces = [...namespaces[1].matchAll(/'([^']+)'/g)].map((match) => match[1]);
+	for (const namespace of ['common', 'trainer-application', 'trainer-gym-access', 'gyms'])
+		assert(loadedNamespaces.includes(namespace), 'My Page must load ' + namespace);
 	const layout = fs.readFileSync(path.join(__dirname, '../libs/components/layout/LayoutBasic.tsx'), 'utf8');
-	assert.match(layout, /userFavorites \|\| trainerApplication\)/);
+	const layoutSource = ts.createSourceFile('LayoutBasic.tsx', layout, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+	const sharedConditions = [];
+	function visitLayout(node) {
+		if (ts.isIfStatement(node)) {
+			const content = node.thenStatement.getText(layoutSource);
+			if (content.includes('program-discovery-layout') && content.includes('<ProgramsBottomNavigation'))
+				sharedConditions.push(node.expression);
+		}
+		ts.forEachChild(node, visitLayout);
+	}
+	visitLayout(layoutSource);
+	assert.equal(sharedConditions.length, 1, 'Identify the shared public/My Page layout with bottom navigation');
+	function includesAlternative(expression, name) {
+		if (ts.isParenthesizedExpression(expression)) return includesAlternative(expression.expression, name);
+		if (ts.isIdentifier(expression)) return expression.text === name;
+		return ts.isBinaryExpression(expression) && expression.operatorToken.kind === ts.SyntaxKind.BarBarToken &&
+			(includesAlternative(expression.left, name) || includesAlternative(expression.right, name));
+	}
+	for (const category of ['userFavorites', 'trainerApplication'])
+		assert(includesAlternative(sharedConditions[0], category), category + ' must independently select the shared layout');
 	pass(
 		'existing My Page controller routes trainerApplication through the modern shared layout and loads the separate namespace',
 	);

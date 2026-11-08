@@ -22,7 +22,7 @@ import withLayoutBasic from '../../libs/components/layout/LayoutBasic';
 import { filterHelpTopics, HELP_SHORTCUTS, HelpTopic, readHelpTopics } from '../../libs/help';
 
 export const getStaticProps = async ({ locale }: any) => ({
-	props: { ...(await serverSideTranslations(locale, ['common'])) },
+	props: { ...(await serverSideTranslations(locale, ['common', 'help'])) },
 });
 
 const topicIcons: Record<string, typeof ExploreOutlinedIcon> = {
@@ -37,7 +37,7 @@ const topicIcons: Record<string, typeof ExploreOutlinedIcon> = {
 };
 
 const Help: NextPage = () => {
-	const { t } = useTranslation('common');
+	const { t } = useTranslation('help');
 	const mobile = useMediaQuery('(max-width:767px)');
 	const searchRef = useRef<HTMLInputElement>(null);
 	const [query, setQuery] = useState('');

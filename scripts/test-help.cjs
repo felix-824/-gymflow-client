@@ -43,6 +43,7 @@ const resources = Object.fromEntries(
 		locale,
 		{
 			common: JSON.parse(fs.readFileSync(path.join(base, 'public/locales', locale, 'common.json'), 'utf8')),
+			help: JSON.parse(fs.readFileSync(path.join(base, 'public/locales', locale, 'help.json'), 'utf8')),
 		},
 	]),
 );
@@ -53,7 +54,15 @@ function keys(value, prefix = '') {
 }
 async function main() {
 	const i18n = require('i18next').createInstance();
-	await i18n.init({ resources, lng: 'en', ns: ['common'], defaultNS: 'common', initImmediate: false });
+	await i18n.init({ resources, lng: 'en', ns: ['common', 'help'], defaultNS: 'help', initImmediate: false });
+	for (const locale of ['en', 'kr', 'ru']) {
+		const bundle = resources[locale].help;
+		assert.deepEqual(keys(bundle), keys(resources.en.help));
+		const expected = JSON.parse(JSON.stringify(resources[locale].common['Help center']));
+		expected.Topics.account.Questions['create-account'].Answer = bundle['Help center'].Topics.account.Questions['create-account'].Answer;
+		assert.deepEqual(bundle['Help center'], expected, 'Only the approved signup answer changes during migration');
+	}
+	pass('EN/KR/RU Help feature bundles retain all existing content except the corrected signup guidance');
 	const { HELP_TOPICS, HELP_SHORTCUTS, readHelpTopics, filterHelpTopics } = loadTs('libs/help.ts');
 	assert.equal(HELP_TOPICS.length, 8);
 	assert.deepEqual(
@@ -71,10 +80,15 @@ async function main() {
 	);
 	pass('8 topics, 27 unique questions and five valid shortcut targets');
 	for (const locale of ['en', 'kr', 'ru']) {
-		const data = resources[locale].common['Help center'];
-		assert.deepEqual(keys(data), keys(resources.en.common['Help center']));
-		const t = i18n.getFixedT(locale);
-		for (const key of keys(data)) assert.equal(typeof t('Help center.' + key), 'string');
+		const data = resources[locale].help['Help center'];
+		assert.deepEqual(keys(data), keys(resources.en.help['Help center']));
+		const t = i18n.getFixedT(locale, 'help');
+		const en = i18n.getFixedT('en', 'help');
+		for (const key of keys(data)) {
+			const value = t('Help center.' + key);
+			assert(value && value !== 'Help center.' + key);
+			assert.deepEqual((value.match(/{{[^}]+}}/g) ?? []).sort(), (en('Help center.' + key).match(/{{[^}]+}}/g) ?? []).sort());
+		}
 		const topics = readHelpTopics(t);
 		assert.equal(topics.flatMap((topic) => topic.questions).length, 27);
 		assert(
@@ -117,6 +131,20 @@ async function main() {
 			});
 		}
 	pass('permanent /cs redirects retain locales and discard obsolete queries');
+	// Exercise server namespace loading before jsdom installs browser globals.
+	const pageFile = 'pages/help/index.tsx';
+	const source = ts.createSourceFile(pageFile, fs.readFileSync(path.join(base, pageFile), 'utf8'), ts.ScriptTarget.Latest);
+	const translationMocks = Object.fromEntries(source.statements.filter(ts.isImportDeclaration).map((statement) => [statement.moduleSpecifier.text, {}]));
+	translationMocks['../../libs/components/layout/LayoutBasic'] = { __esModule: true, default: (component) => component };
+	translationMocks['next-i18next/serverSideTranslations'] = require('next-i18next/serverSideTranslations');
+	const { getStaticProps } = loadTs(pageFile, translationMocks);
+	for (const locale of ['en', 'kr', 'ru']) {
+		const props = await getStaticProps({ locale });
+		const bundles = props.props._nextI18Next.initialI18nStore[locale];
+		assert(bundles.common);
+		assert.deepEqual(bundles.help, resources[locale].help);
+	}
+	pass('actual server loader includes the EN/KR/RU Help feature namespace alongside common');
 	const { JSDOM } = require('jsdom');
 	const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/help' });
 	const previous = Object.fromEntries(
@@ -142,10 +170,8 @@ async function main() {
 			__esModule: true,
 			default: ({ children, passHref, ...props }) => React.createElement('a', props, children),
 		},
-		'next-i18next': { useTranslation: () => ({ t: i18n.getFixedT(i18n.language), i18n }) },
-		'next-i18next/serverSideTranslations': {
-			serverSideTranslations: async (locale, namespaces) => ({ locale, namespaces }),
-		},
+		'next-i18next': { useTranslation: (namespace) => ({ t: i18n.getFixedT(i18n.language, namespace), i18n }) },
+		'next-i18next/serverSideTranslations': require('next-i18next/serverSideTranslations'),
 		'../../libs/components/layout/LayoutBasic': { __esModule: true, default: (component) => component },
 	};
 	const page = loadTs('pages/help/index.tsx', mocks);
@@ -181,8 +207,21 @@ async function main() {
 				assert.equal(document.querySelectorAll('.help-actions a')[1].getAttribute('href'), '/trainer');
 				assert(!document.querySelector('textarea, iframe, [data-qa]'));
 			}
-			const props = await page.getStaticProps({ locale });
-			assert.deepEqual(props.props, { locale, namespaces: ['common'] });
+			const answer = document.querySelector('#help-answer-create-account').textContent;
+			assert.equal(answer, resources[locale].help['Help center'].Topics.account.Questions['create-account'].Answer);
+			const application = JSON.parse(fs.readFileSync(path.join(base, 'public/locales', locale, 'trainer-application.json'), 'utf8'));
+			assert(answer.includes(application.Entry), 'Guidance must name the existing Become a Trainer entry');
+			const truth = {
+				en: [/Registration creates a USER account/, /no USER\/TRAINER role choice/, /Trainer Application/, /Admin review/, /After approval/, /existing account/],
+				kr: [/USER 계정이 생성/, /역할을 선택하는 단계는 없습니다/, /트레이너 지원서/, /관리자 검토/, /승인되면/, /기존 계정/],
+				ru: [/создаётся аккаунт USER/, /выбора роли USER\/TRAINER нет/, /заявку тренера/, /рассмотрение администратору/, /После одобрения/, /существующем аккаунте/],
+			};
+			for (const statement of truth[locale]) assert.match(answer, statement);
+			assert.doesNotMatch(answer, /then choose USER or TRAINER|USER 또는 TRAINER를 선택|затем выберите USER или TRAINER/);
+			click('#help-question-create-account');
+			assert.equal(document.querySelector('#help-question-create-account').getAttribute('aria-expanded'), 'true');
+			click('#help-question-create-account');
+			pass(locale + ' rendered signup guidance describes USER registration, no role choice and application/review/approval on the same account');
 		}
 		pass('actual Help component renders both layouts/all locales and canonical CTAs with normal static translations');
 		await i18n.changeLanguage('en');
