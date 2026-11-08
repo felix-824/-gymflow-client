@@ -67,7 +67,8 @@ const ProgramRead = ({ programId }: { programId: string | null }) => {
 		notifyOnNetworkStatusChange: true,
 		onCompleted: (data) => {
 			setProgram(data.getProgram);
-			setSlideImage(data.getProgram?.programImages?.[0] ?? '');
+			const images: string[] = data.getProgram?.programImages ?? [];
+			setSlideImage((current) => (images.includes(current) ? current : images[0] ?? ''));
 		},
 		onError: () => setProgram(null),
 	});
