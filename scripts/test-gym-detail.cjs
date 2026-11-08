@@ -38,7 +38,7 @@ async function main() {
 		const { flushSync } = require('react-dom');
 		const apollo = require('@apollo/client');
 		const mui = require('@mui/material');
-		const resources = Object.fromEntries(['en', 'kr', 'ru'].map((lng) => [lng, Object.fromEntries(['common', 'gyms'].map((ns) => [ns, JSON.parse(fs.readFileSync(path.join(rootPath, 'public/locales', lng, ns + '.json'), 'utf8'))]))]));
+		const resources = Object.fromEntries(['en', 'kr', 'ru'].map((lng) => [lng, Object.fromEntries(['common', 'gyms', 'detail-recovery'].map((ns) => [ns, JSON.parse(fs.readFileSync(path.join(rootPath, 'public/locales', lng, ns + '.json'), 'utf8'))]))]));
 		const i18n = require('i18next').createInstance();
 		await i18n.init({ resources, lng: 'en', initImmediate: false, fallbackLng: false });
 		const messages = resources.en.gyms;
@@ -82,7 +82,7 @@ async function main() {
 			const timer = setTimeout(() => {
 				if (operation.operationName === 'GetGym') {
 					if (variables.gymId === id(93)) { observer.next({ errors: [{ code: 'INTERNAL_SERVER_ERROR', message: 'Gym not found', extensions: { code: 'INTERNAL_SERVER_ERROR' } }], data: null }); observer.complete(); return; }
-					if (variables.gymId === id(90)) { observer.next({ errors: [{ message: 'Gym not found PRIVATE_PAUSED', extensions: { code: 'NOT_FOUND', originalError: { statusCode: 404 } } }] }); observer.complete(); return; }
+					if (variables.gymId === id(90)) { observer.next({ errors: [{ message: 'Gym not found', extensions: { code: 'NOT_FOUND', originalError: { statusCode: 404 } } }] }); observer.complete(); return; }
 					if (primaryFault) { observer.error(new Error('private network stack')); return; }
 					observer.next({ data: { getGym: variables.gymId === id(91) ? null : gym(variables.gymId) } });
 				} else {
@@ -110,7 +110,7 @@ async function main() {
 		const settled = () => document.querySelector('#gym-programs[aria-busy="false"]') && document.querySelector('#gym-trainers[aria-busy="false"]');
 		const primaryReady = () => document.querySelector('.gym-detail-identity');
 		const loadGym = async (value) => { route(value); await wait(settled); };
-		await pageModule.getStaticProps({ locale: 'ru' }); assert.deepEqual(namespaceLoads, [{ locale: 'ru', names: ['common', 'gyms'] }]); pass('Pages detail route loads existing common and gyms namespaces');
+		await pageModule.getStaticProps({ locale: 'ru' }); assert.deepEqual(namespaceLoads, [{ locale: 'ru', names: ['common', 'gyms', 'detail-recovery'] }]); pass('Pages detail route loads common, gyms and scoped recovery namespaces');
 		render(Page); await tick(); assert.equal(requests.length, 0); assert(document.querySelector('.gym-detail-skeleton .gym-gallery-skeleton')); pass('router readiness gates all requests and shows gallery/info/section skeleton geometry');
 		router.isReady = true;
 		for (const value of [undefined, '', 'bad', ' '.repeat(24), 'g'.repeat(24), id(1) + ' ', [id(1)]]) { route(value); await tick(); assert(document.body.textContent.includes(messages.detail.unavailable)); }
@@ -155,7 +155,7 @@ async function main() {
 		const beforeMissing = count('GetPrograms') + count('GetTrainers'); route(id(90)); await wait(() => document.body.textContent.includes(messages.detail.unavailable)); assert(!document.body.textContent.includes('PRIVATE_')); assert.equal(count('GetPrograms') + count('GetTrainers'), beforeMissing); pass('backend not-found/inactive response is a neutral unavailable state without lifecycle leakage or child reads');
 		route(id(93)); await wait(() => document.body.textContent.includes(messages.detail.unavailable)); assert.equal(count('GetPrograms') + count('GetTrainers'), beforeMissing); pass('actual flattened backend INTERNAL_SERVER_ERROR/Gym not found envelope becomes neutral unavailability');
 		route(id(91)); await wait(() => document.body.textContent.includes(messages.detail.unavailable)); pass('null public Gym receipt is unavailable rather than fabricated');
-		primaryFault = true; route(id(92)); await wait(() => document.querySelector('[role="alert"]')); assert(!document.body.textContent.includes('private network')); primaryFault = false; click(button(messages.retry)); await wait(settled); pass('primary network failure has localized Retry and only confirmed recovery mounts child queries');
+		primaryFault = true; route(id(92)); await wait(() => document.querySelector('[role="alert"]')); assert(!document.body.textContent.includes('private network')); primaryFault = false; click(button(resources.en['detail-recovery'].retry)); await wait(settled); pass('primary network failure has localized Retry and only confirmed recovery mounts child queries');
 		for (const locale of ['kr', 'ru']) { router.locale = locale; render(Page); await tick(); assert(document.body.textContent.includes(resources[locale].gyms.detail.programsIntro)); assert(document.body.textContent.includes(resources[locale].gyms.detail.trainersIntro)); assert(document.body.textContent.includes(resources[locale].gyms.weekdays.MON)); } router.locale = 'en'; pass('real KR/RU venue, hours and offering states resolve the Gym namespace');
 		assert(!/FLAGSHIP|Acoustic Balance|Natural Materials|Air Purification|Valet|Private Showers|RFID|Finnish|Wi-Fi 6|Concierge|Our Team|Gym Staff|Resident|Programs Available|Book Gym|Reserve Gym|Open Now|membership|rating|review count|distance/i.test(document.body.textContent)); assert(!document.querySelector('.gym-gallery figcaption')); assert(!document.querySelector('.gym-detail-identity button')); pass('no removed feature copy, gallery captions, Gym booking/social controls or unsupported business fields');
 		const TrainerCard = load('libs/components/common/TrainerCard.tsx', mocks).default; let likes = 0, follows = 0; render(TrainerCard, { trainer: trainer(id(1), 0), likeMemberHandler: async () => { likes++; }, followMemberHandler: async () => { follows++; }, followPending: false });

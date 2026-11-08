@@ -4,7 +4,6 @@ import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useQuery } from '@apollo/client';
-import { Button } from '@mui/material';
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
 import { useTranslation } from 'next-i18next';
 import { serverSideTranslations } from 'next-i18next/serverSideTranslations';
@@ -13,9 +12,11 @@ import GymVenue from '../../libs/components/gym/GymVenue';
 import { GymDetailSkeleton, GymUnavailable } from '../../libs/components/gym/GymDetailStates';
 import { GET_GYM } from '../../apollo/user/query';
 import { Gym } from '../../libs/types/gym/gym';
+import { detailErrorState, matchesDetailId, normalizeDetailId } from '../../libs/detail-request';
+import DetailRequestState from '../../libs/components/common/DetailRequestState';
 
 export const getStaticProps = async ({ locale }: { locale?: string }) => ({
-	props: { ...(await serverSideTranslations(locale ?? 'en', ['common', 'gyms'])) },
+	props: { ...(await serverSideTranslations(locale ?? 'en', ['common', 'gyms', 'detail-recovery'])) },
 });
 
 const GymRead = ({ gymId }: { gymId: string }) => {
@@ -24,45 +25,30 @@ const GymRead = ({ gymId }: { gymId: string }) => {
 		variables: { gymId },
 		fetchPolicy: 'network-only',
 		notifyOnNetworkStatusChange: true,
+		context: { handleErrorLocally: true },
 	});
 	if (loading) return <GymDetailSkeleton />;
-	const missing =
-		!error?.networkError &&
-		error?.graphQLErrors.some(
-			({ message, extensions }) =>
-				// The current API flattens public not-found to this exact message.
-				message === 'Gym not found' ||
-				extensions?.code === 'NOT_FOUND' ||
-				extensions?.originalError?.statusCode === 404 ||
-				extensions?.statusCode === 404,
-		);
+	const missing = error && detailErrorState(error, 'gym') === 'unavailable';
 	if (error && !missing)
 		return (
-			<div className="gym-detail-state" role="alert">
-				<h1>{t('detail.error')}</h1>
-				<Button
-					onClick={async () => {
-						try {
-							await refetch({ gymId });
-						} catch {
-							/* Apollo presents the localized error. */
-						}
-					}}
-				>
-					{t('retry')}
-				</Button>
-			</div>
+			<DetailRequestState
+				state="error"
+				title={t('detail.error')}
+				onRetry={() => refetch({ gymId })}
+				backHref="/gym"
+				backLabel={t('detail.back')}
+			/>
 		);
 	const gym = data?.getGym;
-	if (error || !gym || typeof gym._id !== 'string' || gym._id.toLowerCase() !== gymId.toLowerCase())
-		return <GymUnavailable />;
+	if (error || !gym || !matchesDetailId(gym._id, gymId))
+		return <div role="status"><GymUnavailable /></div>;
 	return <GymVenue key={gym._id} gym={gym} />;
 };
 
 const GymDetail: NextPage = () => {
 	const router = useRouter();
 	const { t } = useTranslation('gyms');
-	const id = typeof router.query.id === 'string' ? router.query.id : '';
+	const id = normalizeDetailId(router.query.id);
 	return (
 		<>
 			<Head>
@@ -76,10 +62,10 @@ const GymDetail: NextPage = () => {
 					</Link>
 					{!router.isReady ? (
 						<GymDetailSkeleton />
-					) : /^[a-f\d]{24}$/i.test(id) ? (
-						<GymRead key={id.toLowerCase()} gymId={id} />
+					) : id ? (
+						<GymRead key={id} gymId={id} />
 					) : (
-						<GymUnavailable />
+						<div role="status"><GymUnavailable /></div>
 					)}
 				</div>
 			</div>

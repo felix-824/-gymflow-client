@@ -33,7 +33,7 @@ const mocks = {
 	'next/head': { __esModule: true, default: () => null },
 	'next/link': { __esModule: true, default: ({ href, passHref, scroll, children, ...props }) => React.createElement('a', { ...props, href: typeof href === 'string' ? href : href.pathname + '?' + new URLSearchParams(href.query).toString() }, children) },
 	'next/image': { __esModule: true, default: ({ unoptimized, ...props }) => React.createElement('img', props) },
-	'next-i18next': { useTranslation: () => ({ t: (key) => key, i18n: { language: router.locale } }) },
+	'next-i18next': { useTranslation: ns => ({ t: key => ns === 'detail-recovery' ? JSON.parse(fs.readFileSync(path.join(base, 'public/locales', router.locale, 'detail-recovery.json'), 'utf8'))[key] : key, i18n: { language: router.locale } }) },
 	'next-i18next/serverSideTranslations': { serverSideTranslations: async () => ({}) },
 	'@mui/material': { ...mui, useMediaQuery: () => width < 768 },
 	'@apollo/client': {
@@ -132,7 +132,7 @@ async function main() {
 		if (kind === 'invalid') router.query.memberId = 'bad';
 		const doc = documentOf();
 		assert(!doc.querySelector('.public-member-tabs'));
-		assert(doc.body.textContent.includes(kind === 'loading' ? 'Loading profile' : 'Profile unavailable'));
+		assert(doc.body.textContent.includes(kind === 'loading' ? 'Loading profile' : kind === 'error' ? 'We couldn’t load this page' : kind === 'missing' || kind === 'invalid' ? 'This link is invalid' : 'Profile unavailable'));
 		if (kind === 'missing' || kind === 'invalid') assert(queries[0].options.skip);
 		pass('profile ' + kind + ' state');
 	}

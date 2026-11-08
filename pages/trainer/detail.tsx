@@ -1,6 +1,6 @@
 import React, { ChangeEvent, useRef, useState } from 'react';
 import { NextPage } from 'next';
-import { Button, CircularProgress, Pagination, Stack } from '@mui/material';
+import { Button, Pagination, Stack } from '@mui/material';
 import Link from 'next/link';
 import { useTranslation } from 'next-i18next';
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
@@ -20,25 +20,31 @@ import { LIKE_TARGET_PROGRAM, SUBSCRIBE, UNSUBSCRIBE } from '../../apollo/user/m
 import { Messages, REACT_APP_API_URL } from '../../libs/config';
 import { sweetMixinErrorAlert, sweetTopSmallSuccessAlert } from '../../libs/sweetAlert';
 import { formatterStr } from '../../libs/utils';
+import { detailErrorState, matchesDetailId, normalizeDetailId } from '../../libs/detail-request';
+import DetailRequestState from '../../libs/components/common/DetailRequestState';
 
 export const getStaticProps = async ({ locale }: any) => ({
-	props: { ...(await serverSideTranslations(locale, ['common'])) },
+	props: { ...(await serverSideTranslations(locale, ['common', 'detail-recovery'])) },
 });
 
 const TrainerDetail: NextPage = () => {
+	const router = useRouter();
+	const trainerId = normalizeDetailId(router.query.trainerId);
+	return <TrainerRead key={trainerId ?? 'invalid'} trainerId={trainerId} />;
+};
+
+const TrainerRead = ({ trainerId }: { trainerId: string | null }) => {
 	const { t } = useTranslation('common');
+	const { t: recovery } = useTranslation('detail-recovery');
 	const router = useRouter();
 	const authReady = useReactiveVar(authReadyVar);
 	const user = useReactiveVar(userVar);
-	const trainerId = typeof router.query.trainerId === 'string' ? router.query.trainerId : '';
-	const validTrainerId = /^[a-f\d]{24}$/i.test(trainerId);
+	const validTrainerId = Boolean(trainerId);
 	const [failedImage, setFailedImage] = useState('');
-	const [trainerPrograms, setTrainerPrograms] = useState<Program[]>([]);
-	const [programTotal, setProgramTotal] = useState(0);
 	const [page, setPage] = useState(1);
 	const pendingFollow = useRef(false);
 	const [followPending, setFollowPending] = useState(false);
-	const searchFilter: ProgramsInquiry = { page, limit: 9, search: { memberId: trainerId } };
+	const searchFilter: ProgramsInquiry = { page, limit: 9, search: { memberId: trainerId ?? undefined } };
 	const [likeTargetProgram] = useMutation(LIKE_TARGET_PROGRAM);
 	const [subscribe] = useMutation(SUBSCRIBE);
 	const [unsubscribe] = useMutation(UNSUBSCRIBE);
@@ -54,27 +60,24 @@ const TrainerDetail: NextPage = () => {
 		variables: { input: trainerId },
 		skip: !router.isReady || !validTrainerId,
 		notifyOnNetworkStatusChange: true,
+		context: { handleErrorLocally: true },
 	});
-	const trainer: PublicMember | null = data?.getMember?._id === trainerId ? data.getMember : null;
+	const trainer: PublicMember | null = matchesDetailId(data?.getMember?._id, trainerId) ? data.getMember : null;
 	const following = Boolean(trainer?.meFollowed?.[0]?.myFollowing);
 	const {
 		loading: programsLoading,
 		error: programsError,
+		data: programsData,
 		refetch: getProgramsRefetch,
 	} = useQuery(GET_PROGRAMS, {
 		fetchPolicy: 'network-only',
 		variables: { input: searchFilter },
-		skip: !trainer || trainer._id !== trainerId || trainer.memberType !== 'TRAINER',
-		onCompleted: (data) => {
-			setTrainerPrograms(data.getPrograms?.list ?? []);
-			setProgramTotal(data.getPrograms?.metaCounter?.[0]?.total ?? 0);
-		},
+		skip: !trainer || trainer.memberType !== 'TRAINER' || Boolean(error),
+		notifyOnNetworkStatusChange: true,
+		context: { handleErrorLocally: true },
 	});
-	React.useEffect(() => {
-		setTrainerPrograms([]);
-		setProgramTotal(0);
-		setPage(1);
-	}, [trainerId]);
+	const trainerPrograms: Program[] = programsLoading || programsError ? [] : programsData?.getPrograms?.list ?? [];
+	const programTotal = programsLoading || programsError ? 0 : programsData?.getPrograms?.metaCounter?.[0]?.total ?? 0;
 
 	/** HANDLERS **/
 	const followMemberHandler = async () => {
@@ -117,23 +120,35 @@ const TrainerDetail: NextPage = () => {
 			</Link>
 		</nav>
 	);
-	const pending = !router.isReady || (validTrainerId && (!authReady || (loading && !trainer)));
+	const pending = !router.isReady || (validTrainerId && loading && !trainer);
+	const requestState = pending
+		? 'loading'
+		: !validTrainerId
+		? 'invalid'
+		: error
+		? detailErrorState(error, 'trainer')
+		: 'unavailable';
 	if (pending || error || !trainer || trainer.memberType !== 'TRAINER') {
 		return (
 			<Stack className="trainer-detail-page">
 				<div className="trainer-detail-container">
 					{breadcrumb}
-					<section className="trainer-detail-state" role={pending ? 'status' : 'alert'} aria-busy={pending}>
-						{pending && <CircularProgress size={28} aria-hidden={true} />}
-						<h1>
-							{t(pending ? 'Trainer detail.Loading' : error ? 'Trainer detail.Error' : 'Trainer detail.Unavailable')}
-						</h1>
-						{!pending && error && validTrainerId && (
-							<Button onClick={() => void getMemberRefetch().catch(() => undefined)}>
-								{t('Trainer discovery.Retry')}
-							</Button>
-						)}
-					</section>
+					<DetailRequestState
+						state={requestState}
+						title={
+							requestState === 'loading'
+								? t('Trainer detail.Loading')
+								: requestState === 'invalid'
+								? recovery('invalid')
+								: requestState === 'error'
+								? t('Trainer detail.Error')
+								: t('Trainer detail.Unavailable')
+						}
+						description={!validTrainerId && !pending ? recovery('invalidDescription') : undefined}
+						onRetry={trainerId ? () => getMemberRefetch({ input: trainerId }) : undefined}
+						backHref="/trainer"
+						backLabel={t('Trainer detail.Back to trainers')}
+					/>
 				</div>
 			</Stack>
 		);
@@ -198,8 +213,21 @@ const TrainerDetail: NextPage = () => {
 					aria-labelledby="trainer-programs-title"
 				>
 					<h2 id="trainer-programs-title">{t('Trainer detail.Programs by trainer', { name })}</h2>
-					{programsLoading && <p>Loading programs...</p>}
-					{programsError && <p role="alert">Could not load programs.</p>}
+					{programsLoading && (
+						<p role="status" aria-busy="true">
+							{recovery('programsLoading')}
+						</p>
+					)}
+					{programsError && !programsLoading && (
+						<DetailRequestState
+							state="error"
+							title={recovery('programsError')}
+							description={recovery('errorDescription')}
+							onRetry={() => getProgramsRefetch({ input: searchFilter })}
+							backHref="/trainer"
+							backLabel={recovery('backToTrainers')}
+						/>
+					)}
 					<Stack className="trainer-detail-program-grid">
 						{trainerPrograms.map((program) => (
 							<ProgramCard
@@ -223,7 +251,8 @@ const TrainerDetail: NextPage = () => {
 								<span>Total {programTotal} programs available</span>
 							</>
 						) : (
-							!programsLoading && (
+							!programsLoading &&
+							!programsError && (
 								<div className="no-data">
 									<p>No programs found!</p>
 								</div>

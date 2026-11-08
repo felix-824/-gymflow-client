@@ -1,0 +1,15 @@
+{
+	"retry": "다시 시도",
+	"retrying": "다시 불러오는 중…",
+	"invalid": "유효하지 않은 링크입니다",
+	"invalidDescription": "링크를 확인하거나 목록으로 돌아가 이용 가능한 콘텐츠를 찾아보세요.",
+	"error": "페이지를 불러오지 못했습니다",
+	"errorDescription": "요청에 실패했습니다. 다시 시도해 주세요.",
+	"profileLoading": "프로필을 불러오는 중…",
+	"profileUnavailable": "프로필을 이용할 수 없습니다",
+	"profileUnavailableDescription": "프로필을 찾을 수 없거나 더 이상 이용할 수 없습니다.",
+	"community": "커뮤니티",
+	"programsLoading": "프로그램을 불러오는 중…",
+	"programsError": "프로그램을 불러오지 못했습니다",
+	"backToTrainers": "트레이너 목록으로 돌아가기"
+}

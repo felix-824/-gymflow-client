@@ -3,7 +3,7 @@ import { NextPage } from 'next';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useQuery } from '@apollo/client';
-import { Button } from '@mui/material';
+import { useTranslation } from 'next-i18next';
 import { serverSideTranslations } from 'next-i18next/serverSideTranslations';
 import withLayoutBasic from '../../libs/components/layout/LayoutBasic';
 import MemberMenu from '../../libs/components/member/MemberMenu';
@@ -15,21 +15,30 @@ import { GET_MEMBER } from '../../apollo/user/query';
 import { PublicMember } from '../../libs/types/member/member';
 import { MemberType } from '../../libs/enums/member.enum';
 import { publicMemberCategory, publicMemberId } from '../../libs/public-member';
+import { detailErrorState, matchesDetailId } from '../../libs/detail-request';
+import DetailRequestState from '../../libs/components/common/DetailRequestState';
 
 export const getStaticProps = async ({ locale }: { locale: string }) => ({
-	props: { ...(await serverSideTranslations(locale, ['common'])) },
+	props: { ...(await serverSideTranslations(locale, ['common', 'detail-recovery'])) },
 });
 
 const MemberPage: NextPage = () => {
 	const router = useRouter();
 	const memberId = publicMemberId(router.query.memberId);
+	return <MemberRead key={memberId ?? 'invalid'} memberId={memberId} />;
+};
+
+const MemberRead = ({ memberId }: { memberId: string | null }) => {
+	const router = useRouter();
+	const { t } = useTranslation('detail-recovery');
 	const { data, loading, error, refetch } = useQuery<{ getMember: PublicMember }>(GET_MEMBER, {
 		variables: { input: memberId },
 		skip: !router.isReady || !memberId,
 		fetchPolicy: 'network-only',
 		notifyOnNetworkStatusChange: true,
+		context: { handleErrorLocally: true },
 	});
-	const member = data?.getMember?._id === memberId ? data.getMember : undefined;
+	const member = matchesDetailId(data?.getMember?._id, memberId) ? data?.getMember : undefined;
 	const category = member ? publicMemberCategory(router.query.category, member.memberType) : null;
 
 	useEffect(() => {
@@ -44,19 +53,38 @@ const MemberPage: NextPage = () => {
 		{ key: 'followers', label: 'Followers' },
 		{ key: 'followings', label: 'Following' },
 	] : [];
+	const requestState = !memberId ? 'invalid' : error ? detailErrorState(error, 'member') : 'unavailable';
 
 	return (
 		<div id="public-member-page">
 			<div className="public-member-container">
-				<Link className="public-member-back" href="/community">Community</Link>
+				<Link className="public-member-back" href="/community">
+					{t('community')}
+				</Link>
 				{!router.isReady || (memberId && loading && !member) ? (
-					<div className="public-member-state" role="status"><p>Loading profile…</p></div>
+					<DetailRequestState
+						state="loading"
+						title={t('profileLoading')}
+						backHref="/community"
+						backLabel={t('community')}
+					/>
 				) : !memberId || error || !member ? (
-					<div className="public-member-state" role={error ? 'alert' : 'status'}>
-						<h1>Profile unavailable</h1>
-						<p>{error?.networkError ? 'We couldn’t load this profile. Please try again.' : 'This profile could not be found or is no longer available.'}</p>
-						{memberId && error && <Button onClick={() => void refetch().catch(() => undefined)}>Try again</Button>}
-					</div>
+					<DetailRequestState
+						state={requestState}
+						title={t(
+							requestState === 'invalid' ? 'invalid' : requestState === 'error' ? 'error' : 'profileUnavailable',
+						)}
+						description={t(
+							requestState === 'invalid'
+								? 'invalidDescription'
+								: requestState === 'error'
+								? 'errorDescription'
+								: 'profileUnavailableDescription',
+						)}
+						onRetry={memberId ? () => refetch({ input: memberId }) : undefined}
+						backHref="/community"
+						backLabel={t('community')}
+					/>
 				) : (
 					<>
 						<MemberMenu key={'identity:' + member._id} member={member} refreshing={loading} onFollowChange={() => refetch({ input: member._id })} />

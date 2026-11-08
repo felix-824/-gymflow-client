@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Avatar, Button, CircularProgress, Stack, Typography } from '@mui/material';
+import { Avatar, Button, Stack, Typography } from '@mui/material';
 import { NextPage } from 'next';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
@@ -14,7 +14,6 @@ import LocationOnOutlinedIcon from '@mui/icons-material/LocationOnOutlined';
 import RemoveRedEyeOutlinedIcon from '@mui/icons-material/RemoveRedEyeOutlined';
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
 import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded';
-import ErrorOutlineRoundedIcon from '@mui/icons-material/ErrorOutlineRounded';
 import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
 import { serverSideTranslations } from 'next-i18next/serverSideTranslations';
 import { useTranslation } from 'next-i18next';
@@ -31,18 +30,25 @@ import { authReadyVar, authErrorVar, userVar } from '../../apollo/store';
 import { REACT_APP_API_URL } from '../../libs/config';
 import { formatterStr } from '../../libs/utils';
 import { sweetMixinErrorAlert } from '../../libs/sweetAlert';
+import { detailErrorState, matchesDetailId, normalizeDetailId } from '../../libs/detail-request';
+import DetailRequestState from '../../libs/components/common/DetailRequestState';
 
 export const getStaticProps = async ({ locale }: any) => ({
-	props: { ...(await serverSideTranslations(locale, ['common'])) },
+	props: { ...(await serverSideTranslations(locale, ['common', 'detail-recovery'])) },
 });
 
 const ProgramDetail: NextPage = () => {
+	const router = useRouter();
+	const programId = normalizeDetailId(router.query.id);
+	return <ProgramRead key={programId ?? 'invalid'} programId={programId} />;
+};
+
+const ProgramRead = ({ programId }: { programId: string | null }) => {
 	const { t } = useTranslation('common');
 	const router = useRouter();
 	const user = useReactiveVar(userVar);
 	const authReady = useReactiveVar(authReadyVar);
 	const authError = useReactiveVar(authErrorVar);
-	const programId = typeof router.query.id === 'string' ? router.query.id : '';
 	const [program, setProgram] = useState<Program | null>(null);
 	const [slideImage, setSlideImage] = useState('');
 	const [destinationPrograms, setDestinationPrograms] = useState<Program[]>([]);
@@ -56,7 +62,9 @@ const ProgramDetail: NextPage = () => {
 	} = useQuery(GET_PROGRAM, {
 		fetchPolicy: 'network-only',
 		variables: { input: programId },
-		skip: !router.isReady || !/^[a-f\d]{24}$/i.test(programId),
+		skip: !router.isReady || !programId,
+		context: { handleErrorLocally: true },
+		notifyOnNetworkStatusChange: true,
 		onCompleted: (data) => {
 			setProgram(data.getProgram);
 			setSlideImage(data.getProgram?.programImages?.[0] ?? '');
@@ -98,11 +106,12 @@ const ProgramDetail: NextPage = () => {
 		}
 	};
 	if (!router.isReady || loading) return <ProgramDetailState state="loading" />;
-	if (error || !program)
+	if (!programId) return <ProgramDetailState state="invalid" />;
+	if (error || !program || !matchesDetailId(program._id, programId))
 		return (
 			<ProgramDetailState
-				state={error?.networkError ? 'error' : 'unavailable'}
-				onRetry={() => getProgramRefetch()}
+				state={error ? detailErrorState(error, 'program') : 'unavailable'}
+				onRetry={() => getProgramRefetch({ input: programId })}
 			/>
 		);
 
@@ -367,60 +376,31 @@ const ProgramDetailImage = ({ image, alt }: { image: string; alt: string }) => {
 };
 
 interface ProgramDetailStateProps {
-	state: 'loading' | 'error' | 'unavailable';
+	state: 'loading' | 'invalid' | 'error' | 'unavailable';
 	onRetry?: () => Promise<unknown>;
 }
 
 const ProgramDetailState = ({ state, onRetry }: ProgramDetailStateProps) => {
 	const { t } = useTranslation('common');
-	const [retrying, setRetrying] = useState(false);
+	const { t: recovery } = useTranslation('detail-recovery');
 	const copy = {
 		loading: ['Loading title', 'Loading description'],
 		error: ['Error title', 'Error description'],
 		unavailable: ['Unavailable title', 'Unavailable description'],
+		invalid: ['Unavailable title', 'Unavailable description'],
 	}[state];
-	const retryHandler = async () => {
-		if (!onRetry || retrying) return;
-		setRetrying(true);
-		try {
-			await onRetry();
-		} catch {
-			// The existing query owns the error state shown on this page.
-		} finally {
-			setRetrying(false);
-		}
-	};
 
 	return (
 		<div id="program-detail-page" className="detail-state-page">
 			<div className="container">
-				<section
-					className="detail-state"
-					role={state === 'loading' ? 'status' : 'alert'}
-					aria-labelledby="detail-state-title"
-				>
-					<div className="detail-state-icon" aria-hidden="true">
-						{state === 'loading' ? (
-							<CircularProgress className="detail-state-spinner" />
-						) : state === 'error' ? (
-							<ErrorOutlineRoundedIcon />
-						) : (
-							<FitnessCenterOutlinedIcon />
-						)}
-					</div>
-					<Typography component="h1" id="detail-state-title">
-						{t(`Program detail.${copy[0]}`)}
-					</Typography>
-					<Typography>{t(`Program detail.${copy[1]}`)}</Typography>
-					<div className="detail-state-actions">
-						{state === 'error' && onRetry && (
-							<Button onClick={retryHandler} disabled={retrying} aria-busy={retrying}>
-								{t('Program detail.Retry')}
-							</Button>
-						)}
-						<Link href="/program">{t('Program detail.Browse programs')}</Link>
-					</div>
-				</section>
+				<DetailRequestState
+					state={state}
+					title={state === 'invalid' ? recovery('invalid') : t(`Program detail.${copy[0]}`)}
+					description={state === 'invalid' ? recovery('invalidDescription') : t(`Program detail.${copy[1]}`)}
+					onRetry={onRetry}
+					backHref="/program"
+					backLabel={t('Program detail.Browse programs')}
+				/>
 			</div>
 		</div>
 	);

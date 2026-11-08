@@ -3,7 +3,7 @@ import { NextPage } from 'next';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import dynamic from 'next/dynamic';
-import { Avatar, Box, Button, CircularProgress, IconButton, Pagination, useMediaQuery } from '@mui/material';
+import { Avatar, Box, Button, IconButton, Pagination, useMediaQuery } from '@mui/material';
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
@@ -27,6 +27,8 @@ import { T } from '../../libs/types/common';
 import { communityMemberHref } from '../../libs/article';
 import { MemberType } from '../../libs/enums/member.enum';
 import useDeviceDetect from '../../libs/hooks/useDeviceDetect';
+import { detailErrorState, matchesDetailId, normalizeDetailId } from '../../libs/detail-request';
+import DetailRequestState from '../../libs/components/common/DetailRequestState';
 import { Messages, REACT_APP_API_URL } from '../../libs/config';
 import { GET_BOARD_ARTICLE, GET_COMMENTS } from '../../apollo/user/query';
 import { CREATE_COMMENT, LIKE_TARGET_BOARD_ARTICLE, UPDATE_COMMENT } from '../../apollo/user/mutation';
@@ -40,15 +42,21 @@ import {
 const ToastViewerComponent = dynamic(() => import('../../libs/components/community/TViewer'), { ssr: false });
 
 export const getStaticProps = async ({ locale }: any) => ({
-	props: { ...(await serverSideTranslations(locale, ['common'])) },
+	props: { ...(await serverSideTranslations(locale, ['common', 'detail-recovery'])) },
 });
 
-const CommunityDetail: NextPage = ({ initialInput }: T) => {
+const CommunityDetail: NextPage = (props: T) => {
+	const router = useRouter();
+	const articleId = normalizeDetailId(router.query.id);
+	return <CommunityRead key={articleId ?? 'invalid'} {...props} articleId={articleId} />;
+};
+
+const CommunityRead = ({ initialInput, articleId }: T & { articleId: string | null }) => {
 	const router = useRouter();
 	const { query } = router;
 
-	const articleId = typeof query?.id === 'string' ? query.id : '';
 	const { t, i18n } = useTranslation('common');
+	const { t: recovery } = useTranslation('detail-recovery');
 	const [failedImage, setFailedImage] = useState('');
 	const articleCategory = query?.articleCategory as string;
 
@@ -65,7 +73,6 @@ const CommunityDetail: NextPage = ({ initialInput }: T) => {
 	const [updatedComment, setUpdatedComment] = useState<string>('');
 	const [updatedCommentId, setUpdatedCommentId] = useState<string>('');
 	const [likeLoading, setLikeLoading] = useState<boolean>(false);
-	const [boardArticle, setBoardArticle] = useState<BoardArticle>();
 
 	/** APOLLO REQUESTS **/
 	const [likeTargetBoardArticle] = useMutation(LIKE_TARGET_BOARD_ARTICLE);
@@ -84,10 +91,10 @@ const CommunityDetail: NextPage = ({ initialInput }: T) => {
 		},
 		skip: !router.isReady || !articleId,
 		notifyOnNetworkStatusChange: true,
-		onCompleted(data: any) {
-			setBoardArticle(data?.getBoardArticle);
-		},
+		context: { handleErrorLocally: true },
 	});
+	const candidate: BoardArticle | undefined = boardArticleData?.getBoardArticle;
+	const article = matchesDetailId(candidate?._id, articleId) ? candidate : undefined;
 
 	const {
 		loading: getCommentsLoading,
@@ -98,8 +105,14 @@ const CommunityDetail: NextPage = ({ initialInput }: T) => {
 		variables: {
 			input: searchFilter,
 		},
-		skip: !searchFilter.search.articleId,
+		skip:
+			!router.isReady ||
+			!articleId ||
+			!article ||
+			Boolean(getBoardArticleError) ||
+			searchFilter.search.articleId !== articleId,
 		notifyOnNetworkStatusChange: true,
+		context: { handleErrorLocally: true },
 		onCompleted(data: any) {
 			setComments(data?.getComments?.list ?? []);
 			setTotal(data?.getComments?.metaCounter?.[0]?.total || 0);
@@ -137,7 +150,7 @@ const CommunityDetail: NextPage = ({ initialInput }: T) => {
 	};
 
 	const createCommentHandler = async () => {
-		if (creatingComment || !comment.trim()) return;
+		if (!articleId || creatingComment || !comment.trim()) return;
 
 		try {
 			if (!user?._id) throw new Error(Messages.error2);
@@ -225,9 +238,6 @@ const CommunityDetail: NextPage = ({ initialInput }: T) => {
 	const paginationHandler = (e: T, value: number) => {
 		setSearchFilter({ ...searchFilter, page: value });
 	};
-
-	const candidate: BoardArticle | undefined = boardArticleData?.getBoardArticle ?? boardArticle;
-	const article = candidate?._id === articleId ? candidate : undefined;
 	const category =
 		article?.articleCategory ?? Object.values(BoardArticleCategory).find((value) => value === articleCategory);
 	const communityHref = { pathname: '/community', query: category ? { articleCategory: category } : {} };
@@ -260,6 +270,13 @@ const CommunityDetail: NextPage = ({ initialInput }: T) => {
 	const imageSrc = article?.articleImage ? REACT_APP_API_URL + '/' + article.articleImage : '';
 	const liked = Boolean(article?.meLiked?.[0]?.myFavorite);
 	const loadingArticle = !router.isReady || (boardArticleLoading && !article);
+	const articleState = loadingArticle
+		? 'loading'
+		: !articleId
+		? 'invalid'
+		: getBoardArticleError
+		? detailErrorState(getBoardArticleError, 'article')
+		: 'unavailable';
 	const commentsLoading = searchFilter.search.articleId !== articleId || getCommentsLoading;
 	const retryCommentsHandler = async () => {
 		try {
@@ -284,17 +301,31 @@ const CommunityDetail: NextPage = ({ initialInput }: T) => {
 						</>
 					)}
 				</nav>
-				{loadingArticle ? (
-					<div className="article-state" role="status">
-						<CircularProgress size={24} aria-hidden={true} />
-						<p>{t('Article detail.Loading')}</p>
-					</div>
-				) : getBoardArticleError || !articleId || !article ? (
-					<div className="article-state" role="alert">
-						<h1>{t('Article detail.Unavailable')}</h1>
-						<p>{t('Article detail.Unavailable description')}</p>
-						<Link href={communityHref}>{t('Article detail.Back to community')}</Link>
-					</div>
+				{loadingArticle || getBoardArticleError || !articleId || !article ? (
+					<DetailRequestState
+						state={articleState}
+						title={
+							articleState === 'loading'
+								? t('Article detail.Loading')
+								: articleState === 'invalid'
+								? recovery('invalid')
+								: articleState === 'error'
+								? recovery('error')
+								: t('Article detail.Unavailable')
+						}
+						description={
+							articleState === 'loading'
+								? undefined
+								: articleState === 'invalid'
+								? recovery('invalidDescription')
+								: articleState === 'error'
+								? recovery('errorDescription')
+								: t('Article detail.Unavailable description')
+						}
+						onRetry={articleId ? () => boardArticleRefetch({ input: articleId }) : undefined}
+						backHref={communityHref}
+						backLabel={t('Article detail.Back to community')}
+					/>
 				) : (
 					<>
 						<article>

@@ -1,0 +1,15 @@
+{
+	"retry": "Try again",
+	"retrying": "Trying again…",
+	"invalid": "This link is invalid",
+	"invalidDescription": "Check the link or return to browse available content.",
+	"error": "We couldn’t load this page",
+	"errorDescription": "The request failed. Please try again.",
+	"profileLoading": "Loading profile…",
+	"profileUnavailable": "Profile unavailable",
+	"profileUnavailableDescription": "This profile could not be found or is no longer available.",
+	"community": "Community",
+	"programsLoading": "Loading programs…",
+	"programsError": "We couldn’t load these programs",
+	"backToTrainers": "Back to trainers"
+}
