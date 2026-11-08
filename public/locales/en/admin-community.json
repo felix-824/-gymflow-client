@@ -8,5 +8,16 @@
 	"changeStatus": "Change article status",
 	"allCategories": "All categories",
 	"tabsLabel": "Article status",
-	"empty": "No articles found."
+	"empty": "No articles found.",
+	"loading": "Loading articles…",
+	"refreshing": "Refreshing articles…",
+	"loadError": "Articles could not be loaded.",
+	"stale": "The list could not refresh. Displayed articles may be out of date.",
+	"retryLoading": "Retry loading",
+	"refreshList": "Refresh list",
+	"moderating": "Resolving moderation action…",
+	"moderationNotSent": "Confirmation could not be completed. No moderation request was sent.",
+	"moderationSuccess": "Moderation action completed. The list is up to date.",
+	"completedStale": "The action completed, but the list could not refresh. Refresh the list before taking another action.",
+	"uncertain": "The moderation result could not be confirmed. Displayed articles may be out of date. Refresh the list to check its current state. Refreshing will not repeat the action. A refreshed list alone may not confirm the original outcome."
 }

@@ -97,7 +97,11 @@ async function main() {
 		let width = 1440,
 			allow = true,
 			empty = false,
-			fault = false;
+			fault = false,
+			confirmWait = null,
+			initialInquiry;
+		const readPlans = [],
+			mutationPlans = [];
 		const articles = structuredClone(articlesFixture),
 			requests = [],
 			mutations = [],
@@ -121,12 +125,16 @@ async function main() {
 			link: new apollo.ApolloLink(
 				(operation) =>
 					new apollo.Observable((observer) => {
-						const timer = setTimeout(() => {
+						const isRead = operation.operationName === 'GetAllBoardArticlesByAdmin';
+						const plan = (isRead ? readPlans : mutationPlans).shift() ?? {};
+						if (isRead) requests.push(structuredClone(operation.variables.input));
+						else mutations.push({ name: operation.operationName, input: structuredClone(operation.variables.input) });
+						const respond = () => {
+							if (plan.fail) return observer.error(new Error('controlled read failure'));
 							let data;
-							if (operation.operationName === 'GetAllBoardArticlesByAdmin') {
+							if (isRead) {
 								const input = operation.variables.input,
 									s = input.search;
-								requests.push(structuredClone(input));
 								const list = empty
 									? []
 									: articles.filter(
@@ -141,7 +149,6 @@ async function main() {
 									},
 								};
 							} else {
-								mutations.push({ name: operation.operationName, input: structuredClone(operation.variables.input) });
 								if (fault) return observer.error(new Error('controlled moderation failure'));
 								if (operation.operationName === 'UpdateBoardArticleByAdmin') {
 									const a = articles.find((a) => a._id === operation.variables.input._id);
@@ -153,10 +160,24 @@ async function main() {
 									assert.equal(articles[index].articleStatus, 'DELETE');
 									data = { removeBoardArticleByAdmin: articles.splice(index, 1)[0] };
 								}
+								if (plan.afterWriteError) {
+									observer.next({ data: null, errors: [{ message: 'counter failed after write' }] });
+									observer.complete();
+									return;
+								}
+								if (plan.invalidReceipt) {
+									const field = Object.keys(data)[0];
+									data[field] = { ...data[field], _id: 'f'.repeat(24) };
+								}
 							}
 							observer.next({ data });
 							observer.complete();
-						}, 10);
+						};
+						if (plan.hold) {
+							plan.release = respond;
+							return () => {};
+						}
+						const timer = setTimeout(respond, 10);
 						return () => clearTimeout(timer);
 					}),
 			),
@@ -182,7 +203,7 @@ async function main() {
 			'../../../libs/sweetAlert': {
 				sweetConfirmAlert: async (message) => {
 					confirmations.push(message);
-					return allow;
+					return confirmWait ? await confirmWait : allow;
 				},
 				sweetErrorHandling: async (error) => failures.push(error),
 			},
@@ -196,7 +217,11 @@ async function main() {
 					React.createElement(
 						mui.ThemeProvider,
 						{ theme: mui.createTheme() },
-						React.createElement(apollo.ApolloProvider, { client }, React.createElement(Page, { key: instance })),
+						React.createElement(
+							apollo.ApolloProvider,
+							{ client },
+							React.createElement(Page, { key: instance, initialInquiry }),
+						),
 					),
 				),
 			);
@@ -356,6 +381,7 @@ async function main() {
 		await wait(() => document.querySelector('[role=menu]'));
 		click(byText('[role=menuitem]', 'Delete'));
 		await wait(() => document.querySelector('.article-control.is-delete') && !document.querySelector('[role=menu]'));
+		await wait(() => document.querySelector('.table-wrap').getAttribute('aria-busy') === 'false');
 		assert.deepEqual(mutations.at(-1), {
 			name: 'UpdateBoardArticleByAdmin',
 			input: { _id: articlesFixture[0]._id, articleStatus: 'DELETE' },
@@ -378,10 +404,12 @@ async function main() {
 		click(document.querySelector('.article-control'));
 		await wait(() => document.querySelector('[role=menu]'));
 		click(byText('[role=menuitem]', 'Delete'));
-		await wait(() => failures.length === 1 && !document.querySelector('[role=menu]'));
+		await wait(() => document.querySelector('.article-recovery')?.textContent.includes(labelsByLocale.en.uncertain));
+		await wait(() => !document.querySelector('[role=menu]'));
+		assert.equal(failures.length, 0);
 		assert(document.querySelector('a.article-identity'));
 		fault = false;
-		pass('existing moderation failure path closes menu, reports the error and preserves article state');
+		pass('unacknowledged moderation error closes menu, retains rows and reports uncertainty locally');
 		for (const locale of ['en', 'kr', 'ru']) {
 			router.locale = locale;
 			await reset();
@@ -399,6 +427,329 @@ async function main() {
 		pass(
 			'EN/KR/RU headings, category/writer/status, Details, empty state and paging render through safe locale resources',
 		);
+
+		// Recovery coverage renders the real page with real Apollo, without any HTTP transport.
+		router.locale = 'en';
+		const labels = labelsByLocale.en;
+		const busy = () => document.querySelector('.table-wrap')?.getAttribute('aria-busy') === 'true';
+		const recovery = () => document.querySelector('.article-recovery');
+		const settled = async () => {
+			await wait(() => !busy());
+			await tick();
+		};
+		const restart = async (plan = {}, inquiry) => {
+			articles.splice(0, articles.length, ...structuredClone(articlesFixture));
+			initialInquiry = inquiry;
+			readPlans.push(plan);
+			const before = requests.length;
+			instance++;
+			render();
+			await wait(() => requests.length > before);
+		};
+		const readAgain = async (plan) => {
+			readPlans.push(plan);
+			const before = requests.length;
+			void client.reFetchObservableQueries().catch(() => {});
+			await wait(() => requests.length > before);
+		};
+		const retry = async (plan = {}) => {
+			const before = requests.length;
+			readPlans.push(plan);
+			click(recovery().querySelector('button'));
+			await wait(() => requests.length > before);
+		};
+		const deleteFirst = async (twice = false) => {
+			click(document.querySelector('.article-control'));
+			await wait(() => document.querySelector('[role=menuitem]'));
+			const item = document.querySelector('[role=menuitem]');
+			flushSync(() => {
+				item.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+				if (twice) item.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+			});
+			await wait(() => !document.querySelector('[role=menu]'));
+		};
+		const heldInitial = { hold: true };
+		const initialCount = requests.length;
+		await restart(heldInitial);
+		await wait(busy);
+		assert.equal(document.querySelector('[role=status]').textContent, labels.loading);
+		assert(!document.querySelector('.article-empty'));
+		assert(!document.querySelector('.article-control'));
+		heldInitial.release();
+		await wait(loaded);
+		await settled();
+		assert.equal(requests.length, initialCount + 1);
+		pass('initial loading is distinct from empty and uses exactly one authoritative read');
+		empty = true;
+		await restart();
+		await wait(() => document.querySelector('.article-empty'));
+		assert.equal(document.querySelector('.article-empty').textContent, labels.empty);
+		empty = false;
+		pass('only a successful empty read renders the genuine empty state');
+		await restart({ fail: true });
+		await wait(() => recovery()?.textContent.includes(labels.loadError));
+		assert(!document.querySelector('.article-empty'));
+		assert.equal(recovery().getAttribute('role'), 'alert');
+		assert.equal(recovery().querySelector('button').textContent, labels.retryLoading);
+		pass('initial query failure is persistent and contextual with semantic Retry loading');
+		await retry({ fail: true });
+		await settled();
+		assert(recovery().textContent.includes(labels.loadError));
+		pass('repeated read failure preserves recovery and never turns into an empty success');
+		const heldRetry = { hold: true },
+			beforeRetryMutations = mutations.length;
+		const retryReadCount = requests.length,
+			retryButton = recovery().querySelector('button');
+		readPlans.push(heldRetry);
+		flushSync(() => {
+			retryButton.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+			retryButton.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+		});
+		await wait(() => typeof heldRetry.release === 'function');
+		assert.equal(requests.length, retryReadCount + 1);
+		await wait(busy);
+		assert.equal(document.querySelector('.article-read-status').textContent, labels.loading);
+		heldRetry.release();
+		await wait(loaded);
+		await settled();
+		assert.equal(recovery(), null);
+		assert.equal(mutations.length, beforeRetryMutations);
+		pass('same-tick Retry loading clicks issue one read, expose loading and recover without a mutation');
+		const heldRefresh = { hold: true },
+			firstTitle = document.querySelector('.article-identity').textContent;
+		await readAgain(heldRefresh);
+		await wait(busy);
+		assert.equal(document.querySelector('.article-identity').textContent, firstTitle);
+		assert.equal(document.querySelector('[role=status]').textContent, labels.refreshing);
+		assert([...document.querySelectorAll('.article-control')].every((button) => button.disabled));
+		heldRefresh.release();
+		await settled();
+		pass('matching rows remain visible and busy with moderation disabled during a refresh');
+		await readAgain({ fail: true });
+		await wait(() => recovery()?.textContent.includes(labels.stale));
+		assert.equal(document.querySelector('.article-identity').textContent, firstTitle);
+		assert.equal(recovery().querySelector('button').textContent, labels.refreshList);
+		assert(document.querySelector('.article-control').disabled);
+		pass('refresh failure retains matching rows as stale instead of reporting empty');
+		const beforeRefreshMutations = mutations.length;
+		await retry();
+		await settled();
+		assert.equal(mutations.length, beforeRefreshMutations);
+		assert.equal(recovery(), null);
+		pass('Refresh list recovery performs no moderation mutation');
+
+		const context = { page: 2, limit: 10, sort: 'articleLikes', direction: 'ASC', search: { articleStatus: 'ACTIVE' } };
+		await restart({}, context);
+		await wait(loaded);
+		await settled();
+		await readAgain({ fail: true });
+		await wait(() => recovery());
+		await retry();
+		await settled();
+		assert.deepEqual(requests.at(-1), context);
+		click(document.getElementById('admin-article-category'));
+		await wait(() => document.querySelector('[role=listbox]'));
+		click(byText('[role=option]', 'Tips'));
+		await settled();
+		assert.deepEqual(requests.at(-1), {
+			...context,
+			page: 1,
+			search: { articleStatus: 'ACTIVE', articleCategory: 'TIP' },
+		});
+		pass('retry and category changes preserve page, size, sort, direction and combined filters as appropriate');
+
+		await restart();
+		await wait(loaded);
+		await settled();
+		const obsolete = { hold: true };
+		readPlans.push(obsolete);
+		click(byText('[role=tab]', 'Delete'));
+		await wait(() => typeof obsolete.release === 'function');
+		assert(!document.querySelector('.article-identity'));
+		assert(!document.querySelector('.article-empty'));
+		click(byText('[role=tab]', 'Active'));
+		await wait(loaded);
+		await settled();
+		const activeTitle = document.querySelector('.article-identity').textContent;
+		obsolete.release();
+		await tick();
+		assert.equal(document.querySelector('.article-identity').textContent, activeTitle);
+		assert.equal(document.querySelector('[role=tab][aria-selected=true]').textContent, 'Active');
+		assert.equal(document.querySelectorAll('.article-identity').length, 10);
+		assert(!document.querySelector('.article-control.is-delete'));
+		pass('old-context rows are hidden immediately and a late obsolete response cannot replace the new inquiry');
+
+		const writeHeld = { hold: true },
+			postWriteRead = { hold: true };
+		mutationPlans.push(writeHeld);
+		readPlans.push(postWriteRead);
+		const beforeDouble = mutations.length;
+		await deleteFirst(true);
+		await wait(() => mutations.length === beforeDouble + 1);
+		assert.deepEqual(mutations.at(-1).input, { _id: articlesFixture[0]._id, articleStatus: 'DELETE' });
+		assert(busy());
+		assert([...document.querySelectorAll('[role=tab]')].every((tab) => tab.disabled));
+		assert.equal(document.getElementById('admin-article-category').getAttribute('aria-disabled'), 'true');
+		assert(document.querySelector('.MuiTablePagination-select').getAttribute('aria-disabled') === 'true');
+		assert(
+			[...document.querySelectorAll('.MuiTablePagination-actions button,.article-control')].every(
+				(button) => button.disabled,
+			),
+		);
+		pass('same-tick moderation clicks send exactly one intended mutation and disable conflicting controls');
+		writeHeld.release();
+		await wait(() => typeof postWriteRead.release === 'function');
+		assert(busy());
+		assert(document.querySelector('[role=tab]').disabled);
+		assert.equal(mutations.length, beforeDouble + 1);
+		postWriteRead.release();
+		await settled();
+		assert(recovery().textContent.includes(labels.moderationSuccess));
+		assert.equal(recovery().getAttribute('role'), 'status');
+		assert(!document.querySelector('[role=tab]').disabled);
+		assert.equal(articles[0].articleStatus, 'DELETE');
+		pass('moderation guard spans authoritative refresh; acknowledged write plus read yields honest success');
+
+		await restart();
+		await wait(loaded);
+		await settled();
+		readPlans.push({ fail: true });
+		const ackCount = mutations.length;
+		await deleteFirst();
+		await wait(() => recovery()?.textContent.includes(labels.completedStale));
+		await settled();
+		assert.equal(mutations.length, ackCount + 1);
+		assert.equal(document.querySelector('.article-identity').textContent, articlesFixture[0].articleTitle);
+		assert(document.querySelector('.article-control').disabled);
+		pass('valid mutation receipt plus failed read reports completed action with retained stale rows');
+		await retry();
+		await settled();
+		assert.equal(mutations.length, ackCount + 1);
+		assert(recovery().textContent.includes(labels.moderationSuccess));
+		assert(document.querySelector('.article-control.is-delete'));
+		pass('acknowledged-action recovery reads current status without replaying the mutation');
+
+		for (const mode of ['rejected', 'write-then-error', 'invalid-receipt']) {
+			await restart();
+			await wait(loaded);
+			await settled();
+			click(byText('[role=tab]', 'Active'));
+			await settled();
+			fault = mode === 'rejected';
+			if (mode !== 'rejected')
+				mutationPlans.push(mode === 'write-then-error' ? { afterWriteError: true } : { invalidReceipt: true });
+			const mutationCount = mutations.length;
+			await deleteFirst();
+			await wait(() => recovery()?.textContent.includes(labels.uncertain));
+			await settled();
+			fault = false;
+			assert.equal(articles[0].articleStatus, mode === 'rejected' ? 'ACTIVE' : 'DELETE');
+			assert(document.querySelector('.article-control').disabled);
+			assert(!recovery().textContent.includes(labels.moderationSuccess));
+			await retry();
+			await settled();
+			assert.equal(mutations.length, mutationCount + 1);
+			assert(recovery().textContent.includes(labels.uncertain));
+			assert(!recovery().textContent.includes(labels.moderationSuccess));
+			if (mode !== 'rejected')
+				assert(
+					![...document.querySelectorAll('details dd')].some((node) => node.textContent === articlesFixture[0]._id),
+				);
+			pass(mode + ': uncertain outcome remains honest after a read-only check, including absence from a filtered page');
+		}
+
+		await restart(
+			{},
+			{ page: 1, limit: 10, sort: 'createdAt', direction: 'DESC', search: { articleStatus: 'DELETE' } },
+		);
+		await wait(loaded);
+		await settled();
+		let resolveConfirm;
+		confirmWait = new Promise((resolve) => {
+			resolveConfirm = resolve;
+		});
+		const cancelMutations = mutations.length,
+			cancelReads = requests.length,
+			cancelConfirmations = confirmations.length;
+		const removeButton = document.querySelector('.article-control.is-delete');
+		flushSync(() => {
+			removeButton.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+			removeButton.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+		});
+		assert(busy());
+		assert.equal(confirmations.length, cancelConfirmations + 1);
+		resolveConfirm(false);
+		confirmWait = null;
+		await settled();
+		assert.equal(mutations.length, cancelMutations);
+		assert.equal(requests.length, cancelReads);
+		assert(!document.querySelector('.article-control').disabled);
+		pass('confirmation guard covers same-tick clicks; cancelling unlocks with zero writes and unchanged inquiry');
+		confirmWait = Promise.reject(new Error('controlled confirmation failure'));
+		click(document.querySelector('.article-control.is-delete'));
+		await wait(() => recovery()?.textContent.includes(labels.moderationNotSent));
+		confirmWait = null;
+		await settled();
+		assert.equal(mutations.length, cancelMutations);
+		pass('confirmation failure reports a known unsent request and releases the guard');
+
+		// Absence from a page is not evidence that a lost hard-removal response succeeded.
+		mutationPlans.push({ afterWriteError: true });
+		click(document.querySelector('.article-control.is-delete'));
+		await wait(() => recovery()?.textContent.includes(labels.uncertain));
+		await settled();
+		const removeCount = mutations.length;
+		await retry();
+		await settled();
+		assert.equal(mutations.length, removeCount);
+		assert(recovery().textContent.includes(labels.uncertain));
+		assert.equal(document.querySelectorAll('.article-identity').length, 3);
+		pass('hard removal with lost acknowledgement stays uncertain even when the target disappears after a read');
+		for (const locale of ['en', 'kr', 'ru']) {
+			router.locale = locale;
+			await restart({ fail: true });
+			const localized = labelsByLocale[locale];
+			await wait(() => recovery()?.textContent.includes(localized.loadError));
+			assert.equal(recovery().querySelector('button').textContent, localized.retryLoading);
+			await retry();
+			await settled();
+			fault = true;
+			await deleteFirst();
+			await wait(() => recovery()?.textContent.includes(localized.uncertain));
+			fault = false;
+			assert.equal(recovery().querySelector('button').textContent, localized.refreshList);
+			assert(!document.body.textContent.includes('Loading programs'));
+			pass(locale + ' renders Community-specific read failure, recovery and uncertain moderation copy');
+		}
+		router.locale = 'en';
+
+		await restart(
+			{},
+			{ page: 3, limit: 10, sort: 'createdAt', direction: 'DESC', search: { articleStatus: 'ACTIVE' } },
+		);
+		await wait(loaded);
+		await settled();
+		assert.equal(document.querySelectorAll('.article-identity').length, 2);
+		await deleteFirst();
+		await settled();
+		await deleteFirst();
+		await wait(() => requests.at(-1).page === 2 && !busy());
+		assert.equal(document.querySelectorAll('.article-identity').length, 10);
+		assert.equal(requests.at(-1).limit, 10);
+		assert.deepEqual(requests.at(-1).search, { articleStatus: 'ACTIVE' });
+		pass('successful authoritative totals correct an emptied final page without losing the inquiry');
+
+		const unmountedWrite = { hold: true };
+		mutationPlans.push(unmountedWrite);
+		await deleteFirst();
+		await wait(() => typeof unmountedWrite.release === 'function');
+		const beforeUnmountReads = requests.length;
+		flushSync(() => root.render(null));
+		unmountedWrite.release();
+		await tick();
+		assert.equal(requests.length, beforeUnmountReads);
+		assert(!document.querySelector('.article-recovery'));
+		pass('late mutation acknowledgement after unmount causes no refresh or feedback update');
 		const css = require('sass').compile(path.join(base, 'scss/pc/admin/community.scss'), {
 			logger: require('sass').Logger.silent,
 		}).css;

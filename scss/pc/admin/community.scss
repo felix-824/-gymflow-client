@@ -232,6 +232,39 @@
 		font-size: 14px;
 		line-height: 1.7;
 	}
+	.article-read-status,
+	.article-recovery {
+		margin: 0;
+		padding: 16px 24px;
+		border-bottom: 1px solid #e7e9ee;
+		font-size: 14px;
+		line-height: 1.7;
+		overflow-wrap: anywhere;
+	}
+	.article-recovery {
+		p {
+			margin: 0;
+		}
+		&[role='alert'] {
+			color: #873125;
+			background: #fff8f5;
+		}
+		.MuiButton-root {
+			min-height: 44px;
+			max-width: 100%;
+			margin-top: 8px;
+			border: 1px solid currentColor;
+			color: #873125;
+			font: inherit;
+			text-transform: none;
+			white-space: normal;
+		}
+	}
+	.article-control.Mui-disabled,
+	.article-recovery .MuiButton-root.Mui-disabled {
+		color: #6c7078;
+		border-color: #d3d6dc;
+	}
 	.MuiTablePagination-root {
 		border-top: 1px solid #e7e9ee;
 	}

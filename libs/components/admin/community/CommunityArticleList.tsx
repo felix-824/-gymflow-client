@@ -26,6 +26,7 @@ import { adminCommunityLabels } from '../../../admin-community-labels';
 type Labels = ReturnType<typeof adminCommunityLabels>;
 interface CommunityArticleListProps {
 	articles: BoardArticle[];
+	disabled: boolean;
 	anchorEl: any;
 	menuIconClickHandler: any;
 	menuIconCloseHandler: any;
@@ -118,6 +119,7 @@ const ArticleControl = ({
 	return article.articleStatus === BoardArticleStatus.DELETE ? (
 		<Button
 			className="article-control is-delete"
+			disabled={controls.disabled}
 			aria-label={`${labels.remove}: ${article.articleTitle}`}
 			onClick={() => controls.removeArticleHandler(article._id)}
 			startIcon={<DeleteOutlineRoundedIcon />}
@@ -127,6 +129,7 @@ const ArticleControl = ({
 	) : (
 		<>
 			<Button
+				disabled={controls.disabled}
 				id={id}
 				className="article-control"
 				aria-label={`${labels.changeStatus}: ${article.articleTitle}, ${labels.statuses[article.articleStatus]}`}
@@ -150,6 +153,7 @@ const ArticleControl = ({
 					.filter((status) => status !== article.articleStatus)
 					.map((status) => (
 						<MenuItem
+							disabled={controls.disabled}
 							key={status}
 							onClick={() => controls.updateArticleHandler({ _id: article._id, articleStatus: status })}
 						>
