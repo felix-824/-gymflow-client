@@ -147,6 +147,152 @@ async function unit() {
 	pass('EN/KR/RU JSON, matching keys and real i18next interpolation');
 }
 
+// Actual shared hook and MUI feedback, with no network or database access.
+async function feedbackUnit() {
+	const { JSDOM } = require('jsdom');
+	const dom = new JSDOM('<div id="feedback-root"></div>', { url: 'http://isolated.test/mypage' });
+	const previous = Object.fromEntries(
+		['window', 'document', 'HTMLElement', 'DocumentFragment', 'navigator'].map((key) => [
+			key,
+			Object.getOwnPropertyDescriptor(global, key),
+		]),
+	);
+	Object.assign(global, {
+		window: dom.window,
+		document: dom.window.document,
+		HTMLElement: dom.window.HTMLElement,
+		DocumentFragment: dom.window.DocumentFragment,
+	});
+	Object.defineProperty(global, 'navigator', { value: dom.window.navigator, configurable: true });
+	const React = require('react');
+	const { createRoot } = require('react-dom/client');
+	const { flushSync } = require('react-dom');
+	const texts = JSON.parse(fs.readFileSync(path.join(__dirname, '../public/locales/en/common.json'), 'utf8'));
+	const t = (key) => key.split('.').reduce((value, part) => value?.[part], texts) || key;
+	const reservation = {
+		_id: '111111111111111111111111',
+		reservationDate: '2099-01-05',
+		startTime: '12:20',
+		endTime: '13:10',
+		reservationStatus: 'PENDING',
+	};
+	let outcome, failRefresh, failRead, localErrors, latest, writes, refreshes, reads, mutationContext;
+	const refresh = async () => {
+		refreshes++;
+		if (failRefresh) throw new Error('Isolated refetch failure');
+	};
+	const update = async () => {
+		writes++;
+		if (outcome === 'unknown') throw { networkError: new Error('Isolated lost response') };
+		if (outcome === 'rejected') throw { graphQLErrors: [{ extensions: { code: 'BAD_USER_INPUT' } }] };
+		return { data: { updateTrainerReservation: { ...reservation, reservationStatus: 'CONFIRMED' } } };
+	};
+	const client = {
+		query: async () => {
+			reads++;
+			if (failRead) throw new Error('Isolated reconciliation failure');
+			return {
+				data: {
+					getTrainerReservations: {
+						list: [{ ...reservation, reservationStatus: 'CONFIRMED' }],
+						metaCounter: [{ total: 1 }],
+					},
+				},
+			};
+		},
+	};
+	const shared = loadTs(path.join(__dirname, '../libs/components/mypage/useTrainerReservationActions.tsx'), {
+		'@apollo/client': {
+			useApolloClient: () => client,
+			useMutation: (_document, options) => {
+				mutationContext = options.context;
+				return [update];
+			},
+		},
+		'next-i18next': { useTranslation: () => ({ t }) },
+		'../../../apollo/user/query': { GET_TRAINER_RESERVATIONS: {} },
+		'../../../apollo/user/mutation': { UPDATE_TRAINER_RESERVATION: {} },
+		'../../../apollo/store': {
+			authReadyVar: () => true,
+			authErrorVar: () => '',
+			userVar: () => ({ _id: 'trainer', memberType: 'TRAINER', memberStatus: 'ACTIVE' }),
+		},
+	});
+	function Harness() {
+		latest = shared.useTrainerReservationActions('trainer', refresh, {
+			loading: false,
+			error: undefined,
+			...(localErrors ? { handleErrorLocally: true } : {}),
+		});
+		return React.createElement(shared.TrainerReservationActionFeedback, { actions: latest });
+	}
+	const root = createRoot(document.getElementById('feedback-root'));
+	const until = async (predicate) => {
+		const start = Date.now();
+		while (!predicate()) {
+			if (Date.now() - start > 5000) throw new Error('Feedback did not settle');
+			await new Promise((resolve) => setTimeout(resolve, 5));
+		}
+	};
+	const panel = () => document.querySelector('.trainer-reservations-feedback');
+	const recover = async () => {
+		assert.ok(panel().querySelector('button'));
+		flushSync(() => panel().querySelector('button').click());
+		await until(() => latest.feedback === '' || (latest.feedback === 'Success' && !latest.uncertain));
+		assert.equal(writes, 1, 'Recovery must never replay the reservation mutation');
+	};
+	try {
+		for (const scenario of ['reservations-success', 'dashboard-success', 'refresh-failure', 'unknown', 'rejected']) {
+			outcome = scenario;
+			localErrors = scenario === 'dashboard-success';
+			failRefresh = scenario === 'refresh-failure';
+			failRead = scenario === 'unknown';
+			writes = refreshes = reads = 0;
+			flushSync(() => root.render(React.createElement(Harness, { key: scenario })));
+			await latest.submit({ reservation, status: 'CONFIRMED' });
+			const expected =
+				scenario === 'refresh-failure'
+					? 'Success refresh error'
+					: scenario === 'unknown'
+					? 'Unknown'
+					: scenario === 'rejected'
+					? 'Rejected'
+					: 'Success';
+			await until(() => latest.feedback === expected && !latest.processing && !latest.reconciling);
+			assert.equal(panel().querySelector('p').textContent, texts['Trainer reservations'][expected]);
+			assert.equal(writes, 1);
+			assert.deepEqual(mutationContext, { handleErrorLocally: localErrors });
+			if (expected === 'Success') {
+				assert.equal(panel().querySelectorAll('button, a').length, 0, 'Plain success must have no recovery action');
+				assert.equal(refreshes, 1);
+				assert.equal(reads, 0);
+				pass(scenario + ': shared hook preserves success text and has no recovery action');
+			} else {
+				assert.equal(
+					panel().querySelector('button').textContent,
+					scenario === 'unknown' ? texts['Trainer reservations']['Check status'] : texts.MyBookings.Retry,
+				);
+				assert.equal(panel().querySelector('button').disabled, false);
+				failRefresh = failRead = false;
+				await recover();
+				if (scenario === 'unknown') {
+					assert.equal(reads, 2);
+					assert.equal(latest.uncertain, null);
+					assert.equal(panel().querySelector('button'), null);
+				} else assert.equal(refreshes, 2);
+				pass(scenario + ': original recovery text/action preserved; recovery reads never replay the mutation');
+			}
+		}
+	} finally {
+		flushSync(() => root.unmount());
+		dom.window.close();
+		for (const [key, descriptor] of Object.entries(previous)) {
+			if (descriptor) Object.defineProperty(global, key, descriptor);
+			else delete global[key];
+		}
+	}
+}
+
 async function createFixture(options = {}) {
 	const backend = path.resolve(__dirname, '../../gymflow');
 	const backRequire = Module.createRequire(path.join(backend, 'package.json'));
@@ -620,6 +766,7 @@ async function integration() {
 				text().includes(texts['Trainer reservations'].Success),
 		);
 		assert.equal((await reservations.findById(pending[0]._id)).reservationStatus, 'CONFIRMED');
+		assert.equal(document.querySelector('.trainer-reservations-feedback button'), null);
 		pass(
 			'direct Confirm, synchronous duplicate lock, conflicting actions disabled, no optimistic status, actual persisted result',
 		);
@@ -751,6 +898,7 @@ module.exports = { createFixture };
 if (require.main === module)
 	(async () => {
 		await unit();
+		await feedbackUnit();
 		if (process.argv.includes('--integration')) await integration();
 		output(checks + ' Trainer Reservations checks passed.');
 	})().catch((error) => {

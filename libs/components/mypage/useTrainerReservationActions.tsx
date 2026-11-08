@@ -264,9 +264,11 @@ export function TrainerReservationActionFeedback({ actions }: { actions: Trainer
 			{feedback && (
 				<div className="trainer-reservations-feedback" role="status">
 					<p>{t(`Trainer reservations.${feedback}`)}</p>
-					<Button disabled={Boolean(processing || reconciling)} onClick={() => void retry()}>
-						{t(uncertain ? 'Trainer reservations.Check status' : 'MyBookings.Retry')}
-					</Button>
+					{(feedback !== 'Success' || uncertain) && (
+						<Button disabled={Boolean(processing || reconciling)} onClick={() => void retry()}>
+							{t(uncertain ? 'Trainer reservations.Check status' : 'MyBookings.Retry')}
+						</Button>
+					)}
 				</div>
 			)}
 		</>
