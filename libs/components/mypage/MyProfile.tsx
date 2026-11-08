@@ -44,6 +44,7 @@ const MyProfile: NextPage<{
 	const adminLabels = adminWorkspaceLabels(router.locale);
 	const device = useDeviceDetect();
 	const { t } = useTranslation('common');
+	const { t: trainerT } = useTranslation(trainerWorkspace ? 'trainer-profile' : 'common');
 	const sessionIdentity = getAuthSessionId();
 	const user = useReactiveVar(userVar);
 	const ready = useReactiveVar(authReadyVar);
@@ -59,6 +60,7 @@ const MyProfile: NextPage<{
 					memberPhone: user.memberPhone,
 					memberAddress: user.memberAddress ?? '',
 					memberImage: user.memberImage ?? '',
+					...(trainerWorkspace ? { memberDesc: user.memberDesc ?? '' } : {}),
 			  }
 			: initialValues ?? {},
 	);
@@ -97,7 +99,7 @@ const MyProfile: NextPage<{
 		};
 	}, []);
 	useEffect(() => {
-		const scope = `${managedProfile}:${user._id}:${sessionIdentity}`;
+		const scope = `${managedProfile}:${trainerWorkspace}:${user._id}:${sessionIdentity}`;
 		if (profileScope.current === scope) return;
 		profileScope.current = scope;
 		setUpdateData((previous) => ({
@@ -107,8 +109,9 @@ const MyProfile: NextPage<{
 			memberAddress: user.memberAddress,
 			memberImage: user.memberImage,
 			...(managedProfile ? { memberFullName: user.memberFullName ?? '' } : {}),
+			...(trainerWorkspace ? { memberDesc: user.memberDesc ?? '' } : {}),
 		}));
-	}, [user, managedProfile, sessionIdentity]);
+	}, [user, managedProfile, trainerWorkspace, sessionIdentity]);
 
 	/** HANDLERS **/
 	const uploadImage = async (e: any) => {
@@ -198,6 +201,7 @@ const MyProfile: NextPage<{
 								memberPhone: updateData.memberPhone,
 								memberAddress: updateData.memberAddress,
 								memberImage: updateData.memberImage,
+								...(trainerWorkspace ? { memberDesc: updateData.memberDesc ?? '' } : {}),
 						  }
 						: updateData,
 				},
@@ -216,7 +220,10 @@ const MyProfile: NextPage<{
 			await updateUserInfo(undefined, member);
 
 			if (managedProfile) {
-				if (mounted.current && userVar()._id === user._id && getAuthSessionId() === sessionIdentity) setFeedback('Saved');
+				if (mounted.current && userVar()._id === user._id && getAuthSessionId() === sessionIdentity) {
+					if (trainerWorkspace) setUpdateData((previous) => ({ ...previous, memberDesc: member.memberDesc ?? '' }));
+					setFeedback('Saved');
+				}
 			} else await sweetMixinSuccessAlert('information updated successfully.');
 		} catch (err: any) {
 			if (!activeAccount()) return;
@@ -234,6 +241,7 @@ const MyProfile: NextPage<{
 		user._id,
 		updateMember,
 		managedProfile,
+		trainerWorkspace,
 		expectedRole,
 		activeAccount,
 		sessionIdentity,
@@ -600,6 +608,24 @@ const MyProfile: NextPage<{
 									/>
 								</div>
 							</div>
+						</div>
+						<div className="trainer-profile-field trainer-profile-introduction">
+							<label htmlFor="trainer-profile-introduction">{trainerT('Public Introduction')}</label>
+							<div>
+								<textarea
+									id="trainer-profile-introduction"
+									name="memberDesc"
+									rows={5}
+									value={updateData.memberDesc ?? ''}
+									disabled={saving || uploading}
+									aria-describedby="trainer-profile-introduction-help"
+									onChange={(event) => setUpdateData({ ...updateData, memberDesc: event.target.value })}
+								/>
+							</div>
+							<p id="trainer-profile-introduction-help">{trainerT('Public visibility')}</p>
+							<Link className="trainer-profile-public-link" href={{ pathname: '/trainer/detail', query: { trainerId: user._id } }}>
+								{trainerT('View public profile')}
+							</Link>
 						</div>
 						<div className="trainer-profile-save">
 							{feedback && (

@@ -55,10 +55,10 @@ function MyPageRecovery() {
 }
 
 export const getStaticProps = async ({ locale }: any) => {
-	if (process.env.NODE_ENV === 'development') await i18n?.reloadResources(locale, ['trainer-application', 'trainer-gym-access', 'gyms', 'reservation-venue']);
+	if (process.env.NODE_ENV === 'development') await i18n?.reloadResources(locale, ['trainer-application', 'trainer-gym-access', 'gyms', 'reservation-venue', 'trainer-profile']);
 	return {
 		props: {
-			...(await serverSideTranslations(locale, ['common', 'trainer-application', 'trainer-gym-access', 'gyms', 'reservation-venue'])),
+			...(await serverSideTranslations(locale, ['common', 'trainer-application', 'trainer-gym-access', 'gyms', 'reservation-venue', 'trainer-profile'])),
 		},
 	};
 };

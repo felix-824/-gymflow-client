@@ -53,10 +53,13 @@ async function locales() {
 	const resources = Object.fromEntries(
 		['en', 'kr', 'ru'].map((locale) => [
 			locale,
-			{ common: JSON.parse(fs.readFileSync(path.join(__dirname, '../public/locales', locale, 'common.json'), 'utf8')) },
+			{
+				common: JSON.parse(fs.readFileSync(path.join(__dirname, '../public/locales', locale, 'common.json'), 'utf8')),
+				'trainer-profile': JSON.parse(fs.readFileSync(path.join(__dirname, '../public/locales', locale, 'trainer-profile.json'), 'utf8')),
+			},
 		]),
 	);
-	await i18n.init({ resources, lng: 'en', ns: ['common'], defaultNS: 'common', initImmediate: false });
+	await i18n.init({ resources, lng: 'en', ns: ['common', 'trainer-profile'], defaultNS: 'common', fallbackLng: false, initImmediate: false });
 	for (const locale of ['en', 'kr', 'ru']) {
 		assert.deepEqual(
 			Object.keys(resources[locale].common['Trainer profile']).sort(),
@@ -66,6 +69,17 @@ async function locales() {
 			assert.ok(i18n.getFixedT(locale)('Trainer profile.' + key) !== 'Trainer profile.' + key);
 	}
 	pass('EN/KR/RU Profile JSON, matching keys and actual i18next resolution');
+	for (const locale of ['en', 'kr', 'ru']) {
+		const labels = resources[locale]['trainer-profile'];
+		assert.deepEqual(Object.keys(labels).sort(), Object.keys(resources.en['trainer-profile']).sort());
+		const ssr = await require('next-i18next/serverSideTranslations').serverSideTranslations(locale, ['common', 'trainer-profile']);
+		assert.deepEqual(ssr._nextI18Next.initialI18nStore[locale]['trainer-profile'], labels);
+		for (const [key, value] of Object.entries(labels)) {
+			assert.equal(i18n.getFixedT(locale, 'trainer-profile')(key), value);
+			if (locale !== 'en') assert.notEqual(value, resources.en['trainer-profile'][key]);
+		}
+	}
+	pass('dedicated introduction namespace loads through real serverSideTranslations and resolves EN/KR/RU without English fallback');
 	const css = compileProfileStyles();
 	const selector = '#pc-wrap.trainer-profile-layout .trainer-profile-heading .trainer-profile-bookings-link';
 	assert.ok(css.includes(selector));
@@ -91,6 +105,8 @@ async function integration() {
 		fixture = await require('./test-trainer-reservations.cjs').createFixture({ multipart: true });
 		process.env.REACT_APP_API_GRAPHQL_URL = fixture.uri;
 		const { trainer, otherTrainer, user, admin, uri, members, token } = fixture;
+		trainer.memberDesc = 'Strength and mobility coach.';
+		await trainer.save();
 		const { JSDOM, VirtualConsole } = require('jsdom');
 		const virtualConsole = new VirtualConsole();
 		virtualConsole.on('jsdomError', (error) => {
@@ -215,11 +231,12 @@ async function integration() {
 		};
 		const resources = Object.fromEntries(['en', 'kr', 'ru'].map((locale) => [locale, {
 			common: JSON.parse(fs.readFileSync(path.join(__dirname, '../public/locales', locale, 'common.json'), 'utf8')),
+			'trainer-profile': JSON.parse(fs.readFileSync(path.join(__dirname, '../public/locales', locale, 'trainer-profile.json'), 'utf8')),
 		}]));
 		const texts = resources.en.common;
+		const translationLoads = [];
 		const i18n = require('i18next').createInstance();
-		await i18n.init({ resources, lng: 'en', ns: ['common'], defaultNS: 'common', initImmediate: false });
-		const t = (key, values) => i18n.getFixedT(router.locale)(key, values);
+		await i18n.init({ resources, lng: 'en', ns: ['common', 'trainer-profile'], defaultNS: 'common', initImmediate: false });
 		let mobile = false;
 		const adminDestinations = [];
 		const router = {
@@ -256,8 +273,11 @@ async function integration() {
 			'next/link': { __esModule: true, default: link },
 			'next/head': noopPage,
 			'next/image': { __esModule: true, default: (props) => React.createElement('img', props) },
-			'next-i18next': { useTranslation: () => ({ t }) },
-			'next-i18next/serverSideTranslations': { serverSideTranslations: async () => ({}) },
+			'next-i18next': { useTranslation: (namespace = 'common') => ({ t: (key, values) => i18n.getFixedT(router.locale, namespace)(key, values) }) },
+			'next-i18next/serverSideTranslations': { serverSideTranslations: async (locale, namespaces) => {
+				translationLoads.push({ locale, namespaces });
+				return {};
+			} },
 			'../../../apollo/store': store,
 			'../../apollo/store': store,
 			'../../auth': authExports,
@@ -286,14 +306,21 @@ async function integration() {
 			mocks['../../libs/components/mypage/' + name] = noopPage;
 		for (const name of ['MemberFollowers', 'MemberFollowings'])
 			mocks['../../libs/components/member/' + name] = noopPage;
-		const Page = loadTs(path.join(__dirname, '../pages/mypage/index.tsx'), mocks).default;
+		const pageModule = loadTs(path.join(__dirname, '../pages/mypage/index.tsx'), mocks);
+		const Page = pageModule.default;
+		for (const locale of ['en', 'kr', 'ru']) {
+			await pageModule.getStaticProps({ locale });
+			assert.ok(translationLoads.at(-1).namespaces.includes('trainer-profile'));
+			assert.equal(translationLoads.at(-1).locale, locale);
+		}
+		pass('My Page static props request the dedicated introduction namespace for every supported locale');
 		const { TrainerWorkspaceHeader, TrainerWorkspaceNavigation } = loadTs(
 			path.join(__dirname, '../libs/components/mypage/TrainerWorkspaceNavigation.tsx'),
 			mocks,
 		);
 		root = createRoot(document.getElementById('test-root'));
 		const wrap = (element) => React.createElement(ApolloProvider, { client }, element);
-		const render = () => root.render(wrap(React.createElement(Page)));
+		const render = () => flushSync(() => root.render(wrap(React.createElement(Page))));
 		router.push = router.replace = async (href) => {
 			const url = new URL(typeof href === 'string' ? href : href.pathname + '?' + new URLSearchParams(href.query), 'http://localhost');
 			if (url.pathname === '/_admin') { adminDestinations.push(url.pathname); return true; }
@@ -319,7 +346,8 @@ async function integration() {
 		const input = (name, value) =>
 			flushSync(() => {
 				const field = select(`[name="${name}"]`);
-				Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(field, value);
+			const prototype = field.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+			Object.getOwnPropertyDescriptor(prototype, 'value').set.call(field, value);
 				field.dispatchEvent(new window.Event('input', { bubbles: true }));
 			});
 		const upload = (name, type = 'image/png', size) =>
@@ -333,6 +361,16 @@ async function integration() {
 				field.dispatchEvent(new window.Event('change', { bubbles: true }));
 			});
 		const writes = () => requests.filter((request) => request.operationName === 'UpdateMember');
+		const TrainerDetail = loadTs(path.join(__dirname, '../pages/trainer/detail.tsx'), mocks).default;
+		const verifyPublicIntroduction = async (expected) => {
+			router.query = { trainerId: String(trainer._id) };
+			flushSync(() => root.render(wrap(React.createElement(TrainerDetail))));
+			await until(() => document.querySelector('.trainer-detail-about p')?.textContent === expected);
+			assert.equal(document.querySelector('.trainer-detail-about b'), null);
+			router.query = { category: 'myProfile' };
+			render();
+			await until(() => document.querySelector('#trainer-profile-introduction'));
+		};
 		const signIn = async (member) => {
 			await auth.invalidateSession();
 			const jwtToken = token(member);
@@ -432,6 +470,15 @@ async function integration() {
 				assert.equal(target.getAttribute('href'), '/mypage?category=myBookings');
 				assert.equal(target.closest('form'), null);
 				assert.equal(target.previousElementSibling.textContent, resources[locale].common['Trainer profile'].Intro);
+				const introduction = select('#trainer-profile-introduction');
+				assert.equal(introduction.tagName, 'TEXTAREA');
+				assert.equal(introduction.value, ''); // Promotion never publishes the private application bio.
+				assert.equal(document.querySelector('label[for="trainer-profile-introduction"]').textContent, resources[locale]['trainer-profile']['Public Introduction']);
+				assert.equal(document.getElementById(introduction.getAttribute('aria-describedby')).textContent, resources[locale]['trainer-profile']['Public visibility']);
+				const publicLink = select('.trainer-profile-public-link');
+				assert.equal(publicLink.textContent, resources[locale]['trainer-profile']['View public profile']);
+				assert.equal(publicLink.getAttribute('href'), '/trainer/detail?trainerId=' + customer._id);
+				assert.equal(select('label[for="trainer-profile-introduction"]').control, introduction);
 				assert.equal(window.getComputedStyle(target).display, 'inline-flex');
 				assert.equal(window.getComputedStyle(target).minHeight, '44px');
 				for (const selector of ['.schedule-desktop-navigation', '.schedule-mobile-navigation']) {
@@ -452,6 +499,7 @@ async function integration() {
 			}
 		}
 		pass('real promoted account /mypage Profile link reaches owned upcoming/history bookings through the full route/layout in EN/KR/RU and desktop/mobile branches');
+		pass('trainer-only textarea, accessible label/helper, translated public link and private-application isolation in EN/KR/RU');
 		router.locale = 'en';
 		await signIn(trainer);
 		mobile = false;
@@ -459,10 +507,13 @@ async function integration() {
 		render();
 		await until(() => document.querySelector('#trainer-profile-name'));
 		assert.equal(select('#trainer-profile-name').value, trainer.memberFullName);
+		assert.equal(select('#trainer-profile-introduction').value, trainer.memberDesc);
 		input('memberNick', 'profile-ok');
 		input('memberFullName', 'Updated Real Trainer');
 		input('memberPhone', '010-test-123');
 		input('memberAddress', 'Updated training address');
+		const introduction = 'Strength, mobility and sustainable progress.\nPlain text: <b>no HTML</b>.';
+		input('memberDesc', introduction);
 		holdSave = true;
 		const beforeSave = writes().length;
 		flushSync(() => {
@@ -473,6 +524,7 @@ async function integration() {
 		assert.equal(writes().length, beforeSave + 1);
 		assert.ok(!document.body.textContent.includes(texts['Trainer profile'].Saved));
 		assert.ok(select('.trainer-profile-save-button').disabled);
+		assert.ok(select('#trainer-profile-introduction').disabled);
 		holdSave = false;
 		releaseSave();
 		releaseSave = undefined;
@@ -482,6 +534,16 @@ async function integration() {
 		assert.equal(saved.memberFullName, 'Updated Real Trainer');
 		assert.equal(saved.memberPhone, '010-test-123');
 		assert.equal(saved.memberAddress, 'Updated training address');
+		assert.equal(saved.memberDesc, introduction);
+		assert.equal(writes().at(-1).variables.input.memberDesc, introduction);
+		assert.equal(store.userVar().memberDesc, saved.memberDesc);
+		assert.equal(select('#trainer-profile-introduction').value, lastReceipt.memberDesc);
+		assert.equal(document.querySelector('#trainer-profile-introduction b'), null);
+		await auth.updateUserInfo();
+		assert.equal(store.userVar().memberDesc, introduction);
+		await verifyPublicIntroduction(introduction);
+		assert.equal(select('#trainer-profile-introduction').value, introduction);
+		pass('existing introduction initializes; edited plain text persists through one locked save and authoritative profile reload');
 		assert.equal(store.userVar().memberFullName, saved.memberFullName);
 		assert.equal(window.localStorage.getItem('accessToken'), null);
 		assert.equal(lastReceipt.accessToken, null);
@@ -495,12 +557,26 @@ async function integration() {
 		await until(() => store.userVar().memberFullName === 'Updated Real Trainer');
 		assert.ok(
 			Object.keys(writes().at(-1).variables.input).every((key) =>
-				['memberImage', 'memberNick', 'memberFullName', 'memberPhone', 'memberAddress'].includes(key),
+				['memberImage', 'memberNick', 'memberFullName', 'memberPhone', 'memberAddress', 'memberDesc'].includes(key),
 			),
 		);
 		pass(
 			'real profile field update, synchronous duplicate protection, authoritative member/token/reactive refresh and safe payload',
 		);
+		input('memberDesc', '');
+		click('.trainer-profile-save-button');
+		await until(() => store.userVar().memberDesc === '');
+		assert.equal(writes().at(-1).variables.input.memberDesc, '');
+		assert.equal((await members.findById(trainer._id)).memberDesc, '');
+		await auth.updateUserInfo();
+		assert.equal(store.userVar().memberDesc, '');
+		const publicRead = await fixture.gql('GET_MEMBER', String(trainer._id), null);
+		assert.equal(publicRead.errors, undefined);
+		assert.equal(publicRead.data.getMember.memberDesc, '');
+		await verifyPublicIntroduction(texts['Trainer detail']['Empty about']);
+		assert.equal(select('#trainer-profile-introduction').value, '');
+		pass('intentional empty string is included, persisted and returned by the existing public member contract');
+		input('memberDesc', 'Draft awaiting a successful save.');
 		failSave = true;
 		click('.trainer-profile-save-button');
 		await until(() => document.querySelector('.trainer-profile-feedback[role="alert"]'));
@@ -509,6 +585,8 @@ async function integration() {
 			texts['Trainer profile']['Save error'],
 		);
 		assert.ok(!document.body.textContent.includes('Private connection'));
+		assert.equal(select('#trainer-profile-introduction').value, 'Draft awaiting a successful save.');
+		assert.equal((await members.findById(trainer._id)).memberDesc, '');
 		failSave = false;
 		pass('failed save cannot show success or leak private transport details');
 		upload('bad.svg', 'image/svg+xml');
@@ -555,11 +633,13 @@ async function integration() {
 			await until(() => adminDestinations.at(-1) === '/_admin' &&
 				!document.querySelector('#my-profile-page, .trainer-profile-layout, [data-test="legacy-top"]'));
 			assert.ok(!document.querySelector('#my-profile-page, .trainer-profile-layout, [data-test="legacy-top"]'));
+			assert.ok(!document.querySelector('[name="memberDesc"], .trainer-profile-public-link'));
 		}
 		await signIn(user);
 		router.query = {};
 		render();
 		await until(() => document.querySelector('#user-profile-page'));
+		assert.ok(!document.querySelector('[name="memberDesc"], .trainer-profile-public-link'));
 		assert.ok(!document.querySelector('.trainer-profile-layout'));
 		router.query = { category: 'myBookings' };
 		render();
@@ -572,6 +652,22 @@ async function integration() {
 		render();
 		await until(() => document.querySelector('#trainer-profile-name'));
 		assert.equal(select('#trainer-profile-name').value, '');
+		assert.equal(select('#trainer-profile-introduction').value, '');
+		assert.equal(select('.trainer-profile-public-link').getAttribute('href'), '/trainer/detail?trainerId=' + otherTrainer._id);
+		input('memberDesc', 'Unsaved introduction for the other trainer.');
+		assert.equal(select('#trainer-profile-introduction').value, 'Unsaved introduction for the other trainer.');
+		await auth.updateUserInfo();
+		assert.equal(select('#trainer-profile-introduction').value, 'Unsaved introduction for the other trainer.');
+		await signIn(trainer);
+		render();
+		await until(() => select('.trainer-profile-public-link').getAttribute('href').endsWith(String(trainer._id)));
+		assert.equal(select('#trainer-profile-introduction').value, store.userVar().memberDesc);
+		assert.notEqual(select('#trainer-profile-introduction').value, 'Unsaved introduction for the other trainer.');
+		await signIn(otherTrainer);
+		render();
+		await until(() => select('.trainer-profile-public-link').getAttribute('href').endsWith(String(otherTrainer._id)));
+		assert.equal(select('#trainer-profile-introduction').value, '');
+		pass('same-session refresh preserves the introduction draft; account/session changes restore only the current trainer introduction and link');
 		click('.trainer-profile-save-button');
 		await until(() => document.body.textContent.includes(texts['Trainer profile'].Saved));
 		assert.equal(writes().at(-1).variables.input.memberFullName, null);
