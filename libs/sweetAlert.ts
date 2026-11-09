@@ -1,6 +1,10 @@
 import Swal from 'sweetalert2';
 import 'animate.css';
 import { Messages } from './config';
+import { i18n } from 'next-i18next';
+import enDialogs from '../public/locales/en/dialogs.json';
+import krDialogs from '../public/locales/kr/dialogs.json';
+import ruDialogs from '../public/locales/ru/dialogs.json';
 
 export const sweetErrorHandling = async (err: any) => {
 	await Swal.fire({
@@ -31,7 +35,13 @@ export const sweetContactAlert = async (msg: string, duration: number = 10000) =
 	}).then();
 };
 
-export const sweetConfirmAlert = (msg: string) => {
+export const confirmationDialogLabels = (locale?: string) =>
+	locale === 'kr' ? krDialogs : locale === 'ru' ? ruDialogs : enDialogs;
+
+export const sweetConfirmAlert = (
+	msg: string,
+	controls: { Confirm: string; Cancel: string } = confirmationDialogLabels(i18n?.language),
+) => {
 	return new Promise(async (resolve, reject) => {
 		await Swal.fire({
 			icon: 'question',
@@ -41,6 +51,8 @@ export const sweetConfirmAlert = (msg: string) => {
 			},
 			showCancelButton: true,
 			showConfirmButton: true,
+			confirmButtonText: controls.Confirm,
+			cancelButtonText: controls.Cancel,
 			confirmButtonColor: '#e92C28',
 			cancelButtonColor: '#bdbdbd',
 		}).then((response) => {

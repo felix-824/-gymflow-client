@@ -42,7 +42,7 @@ import {
 const ToastViewerComponent = dynamic(() => import('../../libs/components/community/TViewer'), { ssr: false });
 
 export const getStaticProps = async ({ locale }: any) => ({
-	props: { ...(await serverSideTranslations(locale, ['common', 'detail-recovery'])) },
+	props: { ...(await serverSideTranslations(locale, ['common', 'detail-recovery', 'dialogs'])) },
 });
 
 const CommunityDetail: NextPage = (props: T) => {
@@ -57,6 +57,7 @@ const CommunityRead = ({ initialInput, articleId }: T & { articleId: string | nu
 
 	const { t, i18n } = useTranslation('common');
 	const { t: recovery } = useTranslation('detail-recovery');
+	const { t: dialogT } = useTranslation('dialogs');
 	const [failedImage, setFailedImage] = useState('');
 	const articleCategory = query?.articleCategory as string;
 
@@ -194,7 +195,7 @@ const CommunityRead = ({ initialInput, articleId }: T & { articleId: string | nu
 				throw new Error('Provide data to update your comment!');
 
 			if (commentStatus) {
-				if (await sweetConfirmAlert('Do you want to delete the comment?')) {
+				if (await sweetConfirmAlert(dialogT('Delete comment'), { Confirm: dialogT('Confirm'), Cancel: dialogT('Cancel') })) {
 					await updateComment({
 						variables: {
 							input: updateData,

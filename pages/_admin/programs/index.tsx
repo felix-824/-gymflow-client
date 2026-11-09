@@ -11,7 +11,7 @@ import { ProgramPanelList } from '../../../libs/components/admin/programs/Progra
 import { AllProgramsInquiry } from '../../../libs/types/program/program.input';
 import { Program } from '../../../libs/types/program/program';
 import { ProgramLocation, ProgramStatus } from '../../../libs/enums/program.enum';
-import { sweetConfirmAlert, sweetErrorHandling } from '../../../libs/sweetAlert';
+import { confirmationDialogLabels, sweetConfirmAlert, sweetErrorHandling } from '../../../libs/sweetAlert';
 import { ProgramUpdate } from '../../../libs/types/program/program.update';
 import { useMutation, useQuery } from '@apollo/client';
 import { GET_ALL_PROGRAMS_BY_ADMIN } from '../../../apollo/admin/query';
@@ -19,7 +19,8 @@ import { REMOVE_PROGRAM_BY_ADMIN, UPDATE_PROGRAM_BY_ADMIN } from '../../../apoll
 import { T } from '../../../libs/types/common';
 
 const AdminPrograms: NextPage = ({ initialInquiry, ...props }: any) => {
-	const labels = adminProgramsLabels(useRouter().locale);
+	const router = useRouter();
+	const labels = adminProgramsLabels(router.locale);
 	const [anchorEl, setAnchorEl] = useState<[] | HTMLElement[]>([]);
 	const [programsInquiry, setProgramsInquiry] = useState<AllProgramsInquiry>(initialInquiry);
 	const [programs, setPrograms] = useState<Program[]>([]);
@@ -88,7 +89,7 @@ const AdminPrograms: NextPage = ({ initialInquiry, ...props }: any) => {
 	const removeProgramHandler = async (id: string) => {
 		if (updating || removing) return;
 		try {
-			if (await sweetConfirmAlert('Are you sure to remove?')) {
+			if (await sweetConfirmAlert(labels.confirmRemove, confirmationDialogLabels(router.locale))) {
 				await removeProgramByAdmin({
 					variables: {
 						input: id,
@@ -131,7 +132,7 @@ const AdminPrograms: NextPage = ({ initialInquiry, ...props }: any) => {
 		if (updating || removing) return;
 		try {
 			console.log('+updateData: ', updateData);
-			if (!(await sweetConfirmAlert('Change program status?'))) return;
+			if (!(await sweetConfirmAlert(labels.confirmStatusChange, confirmationDialogLabels(router.locale)))) return;
 			await updateProgramByAdmin({
 				variables: {
 					input: updateData,

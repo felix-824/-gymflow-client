@@ -146,6 +146,7 @@ async function main() {
 			requests = [],
 			mutations = [],
 			confirmations = [],
+			confirmationControls = [],
 			failures = [];
 		client = new apollo.ApolloClient({
 			cache: new apollo.InMemoryCache(),
@@ -223,8 +224,10 @@ async function main() {
 			'../../../apollo/store': store,
 			'../../auth': { logOut: async () => true },
 			'../../../libs/sweetAlert': {
-				sweetConfirmAlert: async (message) => {
+				confirmationDialogLabels: locale => load('public/locales/' + (locale || 'en') + '/dialogs.json'),
+				sweetConfirmAlert: async (message, controls) => {
 					confirmations.push(message);
+					confirmationControls.push(controls);
 					return allow;
 				},
 				sweetErrorHandling: async (error) => failures.push(error),
@@ -424,7 +427,7 @@ async function main() {
 			name: 'UpdateProgramByAdmin',
 			input: { _id: firstId, programStatus: 'PAUSED', expectedRevision: 7 },
 		});
-		assert.equal(confirmations.at(-1), 'Change program status?');
+		assert.equal(confirmations.at(-1), messages.en.confirmStatusChange);
 		pass(
 			'in-memory status action keeps exact _id/status/expectedRevision payload, original confirmation and authoritative refetch',
 		);
@@ -441,7 +444,7 @@ async function main() {
 			() => loaded() && mutations.length === 2 && !document.querySelector('details').textContent.includes(deleteId),
 		);
 		assert.deepEqual(mutations.at(-1), { name: 'RemoveProgramByAdmin', input: deleteId });
-		assert.equal(confirmations.at(-1), 'Are you sure to remove?');
+		assert.equal(confirmations.at(-1), messages.en.confirmRemove);
 		assert.equal(failures.length, 0);
 		pass(
 			'in-memory terminal removal keeps exact ID-only mutation and original confirmation; cancellation is non-mutating',
@@ -478,6 +481,49 @@ async function main() {
 		click(byText('button', 'Try again'));
 		await wait(loaded);
 		pass('localized loading and sanitized error/Retry recover without stale controls or private transport details');
+		for (const locale of ['en', 'kr', 'ru']) {
+			router.locale = locale;
+			width = 1440;
+			programs.splice(0, programs.length, ...structuredClone(programFixtures));
+			await reset();
+			const labels = messages[locale], controls = load('public/locales/' + locale + '/dialogs.json');
+			const id = programs[0]._id, before = mutations.length;
+			const choosePaused = async () => {
+				click(document.querySelector('.program-control'));
+				await wait(() => document.querySelector('[role="menu"]'));
+				click(byText('[role="menuitem"]', labels.statuses.PAUSED));
+			};
+			allow = false;
+			await choosePaused();
+			await tick();
+			assert.equal(mutations.length, before);
+			assert.equal(confirmations.at(-1), labels.confirmStatusChange);
+			assert.deepEqual(confirmationControls.at(-1), controls);
+			flushSync(() => document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+			await wait(() => !document.querySelector('[role="menu"]'));
+			allow = true;
+			await choosePaused();
+			await wait(() => loaded() && mutations.length === before + 1 && !document.querySelector('[role="menu"]'));
+			assert.deepEqual(mutations.at(-1), { name: 'UpdateProgramByAdmin', input: { _id: id, programStatus: 'PAUSED', expectedRevision: 7 } });
+			assert.equal(confirmations.at(-1), labels.confirmStatusChange);
+			assert.deepEqual(confirmationControls.at(-1), controls);
+			pass(locale + ' status confirmation body/controls, cancel no-write and exact confirmed mutation');
+			click(byText('[role="tab"]', labels.statuses.DELETE));
+			await wait(() => loaded() && document.querySelector('.program-control.is-delete'));
+			const removedId = programs.find(item => item.programStatus === 'DELETE')._id;
+			allow = false;
+			click(document.querySelector('.program-control.is-delete'));
+			await tick();
+			assert.equal(mutations.length, before + 1);
+			assert.equal(confirmations.at(-1), labels.confirmRemove);
+			assert.deepEqual(confirmationControls.at(-1), controls);
+			allow = true;
+			click(document.querySelector('.program-control.is-delete'));
+			await wait(() => loaded() && mutations.length === before + 2 && !document.querySelector('details').textContent.includes(removedId));
+			assert.deepEqual(mutations.at(-1), { name: 'RemoveProgramByAdmin', input: removedId });
+			assert.deepEqual(confirmationControls.at(-1), controls);
+			pass(locale + ' removal confirmation body/controls, cancel no-write and exact confirmed mutation');
+		}
 		const sass = require('sass'),
 			css = sass.compile(path.join(base, 'scss/pc/admin/programs.scss'), { logger: sass.Logger.silent }).css;
 		assert.match(css, /max-width: 1199px/);

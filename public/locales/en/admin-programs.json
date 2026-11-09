@@ -1,4 +1,6 @@
 {
+	"confirmRemove": "Permanently remove this program?",
+	"confirmStatusChange": "Change this program's status?",
 	"title": "Program List",
 	"program": "Program",
 	"trainer": "Trainer",

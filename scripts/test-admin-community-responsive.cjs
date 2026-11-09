@@ -106,6 +106,7 @@ async function main() {
 			requests = [],
 			mutations = [],
 			confirmations = [],
+			confirmationControls = [],
 			failures = [];
 		const store = {
 			userVar: apollo.makeVar({}),
@@ -201,8 +202,10 @@ async function main() {
 			'../../../apollo/store': store,
 			'../../auth': { logOut: async () => true },
 			'../../../libs/sweetAlert': {
-				sweetConfirmAlert: async (message) => {
+				confirmationDialogLabels: locale => load('public/locales/' + (locale || 'en') + '/dialogs.json'),
+				sweetConfirmAlert: async (message, controls) => {
 					confirmations.push(message);
+					confirmationControls.push(controls);
 					return confirmWait ? await confirmWait : allow;
 				},
 				sweetErrorHandling: async (error) => failures.push(error),
@@ -394,7 +397,7 @@ async function main() {
 		click(document.querySelector('.article-control.is-delete'));
 		await tick();
 		assert.equal(mutations.length, 1);
-		assert.equal(confirmations.at(-1), 'Are you sure to remove?');
+		assert.equal(confirmations.at(-1), labelsByLocale.en.confirmRemove);
 		allow = true;
 		click(document.querySelector('.article-control.is-delete'));
 		await wait(() => document.querySelector('.article-identity')?.textContent === articlesFixture[1].articleTitle);
@@ -755,6 +758,28 @@ async function main() {
 		}).css;
 		assert(css.length > 0);
 		pass('Community SCSS compiles; actual overflow, focus and disclosure keyboard behavior are covered by browser QA');
+		for (const locale of ['en', 'kr', 'ru']) {
+			router.locale = locale;
+			await restart({}, { page: 1, limit: 10, sort: 'createdAt', direction: 'DESC', search: { articleStatus: 'DELETE' } });
+			await wait(loaded);
+			await settled();
+			const controls = load('public/locales/' + locale + '/dialogs.json');
+			const id = articles.find(item => item.articleStatus === 'DELETE')._id, before = mutations.length;
+			allow = false;
+			click(document.querySelector('.article-control.is-delete'));
+			await settled();
+			assert.equal(mutations.length, before);
+			assert.equal(confirmations.at(-1), labelsByLocale[locale].confirmRemove);
+			assert.deepEqual(confirmationControls.at(-1), controls);
+			allow = true;
+			click(document.querySelector('.article-control.is-delete'));
+			await wait(() => mutations.length === before + 1);
+			await settled();
+			assert.deepEqual(mutations.at(-1), { name: 'RemoveBoardArticleByAdmin', input: id });
+			assert.equal(confirmations.at(-1), labelsByLocale[locale].confirmRemove);
+			assert.deepEqual(confirmationControls.at(-1), controls);
+			pass(locale + ' permanent removal body/controls, cancel no-write and exact confirmed mutation');
+		}
 	} finally {
 		root?.unmount();
 		client?.stop();

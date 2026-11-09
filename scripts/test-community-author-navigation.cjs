@@ -22,6 +22,13 @@ async function main() {
 	const root = createRoot(document.getElementById('root'));
 	let width = 390, device = 'mobile', viewer = { _id: '', memberType: 'USER', memberStatus: 'ACTIVE' };
 	let author, queries = [], mutations = [], navigations = [], serial = 0, checks = 0;
+	let confirmAllowed = true;
+	const confirmations = [], successMessages = [];
+	const dialogResources = Object.fromEntries(['en', 'kr', 'ru'].map(locale => [locale,
+		{ dialogs: JSON.parse(fs.readFileSync(path.join(base, 'public/locales', locale, 'dialogs.json'), 'utf8')) },
+	]));
+	const dialogI18n = require('i18next').createInstance();
+	await dialogI18n.init({ resources: dialogResources, lng: 'en', initImmediate: false });
 	const router = { pathname: '/community', locale: 'en', isReady: true, query: {},
 		push: async (...args) => { navigations.push(args); return true; } };
 	const store = { userVar: () => viewer, authReadyVar: () => true, authErrorVar: () => '' };
@@ -41,7 +48,7 @@ async function main() {
 		'next/link': { __esModule: true, default: ({ href, passHref, shallow, scroll, children, ...props }) =>
 			React.createElement('a', { ...props, href: typeof href === 'string' ? href : href.pathname + '?' + new URLSearchParams(href.query) }, children) },
 		'next/dynamic': { __esModule: true, default: () => ({ markdown }) => React.createElement('div', null, markdown) },
-		'next-i18next': { useTranslation: () => ({ t: key => key, i18n: { language: 'en' } }) },
+		'next-i18next': { useTranslation: namespace => ({ t: namespace === 'dialogs' ? dialogI18n.getFixedT(router.locale, 'dialogs') : key => key, i18n: { language: router.locale } }) },
 		'next-i18next/serverSideTranslations': { serverSideTranslations: async () => ({}) },
 		'@mui/material': { ...mui, useMediaQuery: () => width < 768 },
 		'@apollo/client': {
@@ -64,7 +71,12 @@ async function main() {
 		if (file === path.join(base, 'libs/hooks/useDeviceDetect.tsx')) return { __esModule: true, default: () => device };
 		if (file === path.join(base, 'libs/components/layout/LayoutBasic.tsx')) return { __esModule: true, default: Component => Component };
 		if (file === path.join(base, 'libs/config.ts')) return { REACT_APP_API_URL: 'https://gymflow.test', Messages: { error2: 'Please sign in' } };
-		if (file === path.join(base, 'libs/sweetAlert.ts')) return Object.fromEntries(['sweetConfirmAlert', 'sweetMixinErrorAlert', 'sweetMixinSuccessAlert', 'sweetTopSmallSuccessAlert'].map(name => [name, async () => true]));
+		if (file === path.join(base, 'libs/sweetAlert.ts')) return {
+			sweetConfirmAlert: async (message, controls) => { confirmations.push({ message, controls }); return confirmAllowed; },
+			sweetMixinErrorAlert: async () => true,
+			sweetMixinSuccessAlert: async message => { successMessages.push(message); },
+			sweetTopSmallSuccessAlert: async () => true,
+		};
 		const module = { exports: {} };
 		cache.set(file, module.exports);
 		const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), { fileName: file,
@@ -146,6 +158,32 @@ async function main() {
 		assert(mutations.some(value => value.operation === 'CREATE_COMMENT' && value.variables.input.articleId === articleId && value.variables.input.commentContent === 'A useful perspective.'));
 		assert(queries.some(value => value.operation === 'GET_COMMENTS' && value.variables.input.search.articleId === articleId && value.variables.input.limit === 5));
 		pass('listing likes/category pagination and article likes/comments retain their existing handlers and variables');
+		for (const locale of ['en', 'kr', 'ru']) for (const viewport of [390, 1440]) {
+			router.locale = locale;
+			width = viewport; device = width === 390 ? 'mobile' : 'desktop';
+			viewer = { _id: viewerId, memberType: 'USER', memberStatus: 'ACTIVE' };
+			author = { _id: viewerId, memberType: 'USER', memberNick: 'Owner' };
+			await render(Detail, true);
+			const labels = dialogResources[locale].dialogs;
+			const remove = () => document.querySelector('button[aria-label="Article detail.Delete comment"]');
+			assert(remove());
+			const before = mutations.length, beforeReads = queries.filter(value => value.refetch).length;
+			confirmAllowed = false;
+			await act(async () => remove().click());
+			assert.equal(mutations.length, before);
+			assert.equal(queries.filter(value => value.refetch).length, beforeReads);
+			assert.deepEqual(confirmations.at(-1), { message: labels['Delete comment'], controls: { Confirm: labels.Confirm, Cancel: labels.Cancel } });
+			confirmAllowed = true;
+			await act(async () => remove().click());
+			assert.equal(mutations.length, before + 1);
+			assert.deepEqual(mutations.at(-1), { operation: 'UPDATE_COMMENT', variables: { input: { _id: commentId, commentStatus: 'DELETE' } } });
+			assert.equal(successMessages.at(-1), 'Successfully deleted!');
+			assert.equal(queries.filter(value => value.refetch).length, beforeReads + 2);
+			author = { _id: authorId, memberType: 'USER', memberNick: 'Other author' };
+			await render(Detail, true);
+			assert.equal(remove(), null);
+			pass(locale + ' / ' + width + 'px: owner-only delete, localized confirmation/controls, cancel no-write, exact confirmed mutation and unchanged success');
+		}
 		console.log(`${checks} Community author navigation groups passed. No HTTP/database access.`);
 	} finally {
 		await act(async () => root.unmount()); dom.window.close(); global.fetch = originalFetch;

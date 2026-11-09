@@ -10,7 +10,7 @@ import CommunityArticleList from '../../../libs/components/admin/community/Commu
 import { AllBoardArticlesInquiry } from '../../../libs/types/board-article/board-article.input';
 import { BoardArticle } from '../../../libs/types/board-article/board-article';
 import { BoardArticleCategory, BoardArticleStatus } from '../../../libs/enums/board-article.enum';
-import { sweetConfirmAlert } from '../../../libs/sweetAlert';
+import { confirmationDialogLabels, sweetConfirmAlert } from '../../../libs/sweetAlert';
 import { BoardArticleUpdate } from '../../../libs/types/board-article/board-article.update';
 import { useMutation, useQuery } from '@apollo/client';
 import { REMOVE_BOARD_ARTICLE_BY_ADMIN, UPDATE_BOARD_ARTICLE_BY_ADMIN } from '../../../apollo/admin/mutation';
@@ -24,7 +24,8 @@ const validRead = (read: ArticleRead | undefined): read is ArticleRead =>
 	(read.metaCounter.length === 0 || (Number.isInteger(read.metaCounter[0].total) && read.metaCounter[0].total >= 0));
 
 const AdminCommunity: NextPage = ({ initialInquiry }: any) => {
-	const labels = adminCommunityLabels(useRouter().locale);
+	const router = useRouter();
+	const labels = adminCommunityLabels(router.locale);
 	const [anchorEl, setAnchorEl] = useState<any>([]);
 	const [communityInquiry, setCommunityInquiry] = useState<AllBoardArticlesInquiry>(initialInquiry);
 	const inquiryKey = JSON.stringify(communityInquiry);
@@ -158,7 +159,7 @@ const AdminCommunity: NextPage = ({ initialInquiry }: any) => {
 		try {
 			if (!updateData) {
 				try {
-					if (!(await sweetConfirmAlert('Are you sure to remove?'))) return;
+					if (!(await sweetConfirmAlert(labels.confirmRemove, confirmationDialogLabels(router.locale)))) return;
 				} catch {
 					if (current()) setFeedback('notSent');
 					return;

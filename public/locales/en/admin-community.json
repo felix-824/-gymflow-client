@@ -1,4 +1,5 @@
 {
+	"confirmRemove": "Permanently remove this article?",
 	"title": "Article List",
 	"article": "Article",
 	"writer": "Writer",
