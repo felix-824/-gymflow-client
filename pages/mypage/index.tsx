@@ -136,7 +136,7 @@ const authError = useReactiveVar(authErrorVar);
 	if (invalidCategory) return <MyPageRecovery />;
 
 	if (authError) return <p role='alert'>{authError}</p>;
-if (!authReady || !user._id) return <p>Loading profile...</p>;
+if (!authReady || !user._id) return <p>{t('member:Loading account', { nsSeparator: ':' })}</p>;
 if (category === 'trainerSchedule') {
 	return user.memberType === 'TRAINER' ? <TrainerSchedule key={user._id} /> : (
 		<div className="schedule-content" role="alert">
