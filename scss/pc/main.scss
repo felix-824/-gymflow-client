@@ -250,6 +250,24 @@ body::-webkit-scrollbar {
 							margin-right: 8px;
 						}
 					}
+					@media (min-width: 1200px) {
+						width: calc(100% - 48px);
+						max-width: 1300px;
+						gap: clamp(16px, 1.25vw, 24px);
+						.logo-box {
+							flex-shrink: 0;
+						}
+						.router-box {
+							width: auto;
+							min-width: max-content;
+							flex: 1;
+							justify-content: center;
+							gap: clamp(12px, 1vw, 20px);
+							> a {
+								flex-shrink: 0;
+							}
+						}
+					}
 				}
 			}
 		}

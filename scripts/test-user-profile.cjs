@@ -231,6 +231,144 @@ function legacyNavigation() {
 		}
 	}
 }
+async function defaultTopLocales() {
+	const previousGlobals = Object.fromEntries(
+		['window', 'document', 'HTMLElement', 'DocumentFragment', 'navigator', 'localStorage'].map((name) => [
+			name, Object.getOwnPropertyDescriptor(global, name),
+		]),
+	);
+	const { JSDOM } = require('jsdom');
+	const dom = new JSDOM('<div id="header-root"></div>', { url: 'http://localhost/trainer' });
+	Object.assign(global, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement,
+		DocumentFragment: dom.window.DocumentFragment, localStorage: dom.window.localStorage });
+	Object.defineProperty(global, 'navigator', { value: dom.window.navigator, configurable: true });
+	const React = require('react');
+	const { createRoot } = require('react-dom/client');
+	const { renderToStaticMarkup } = require('react-dom/server');
+	const { flushSync } = require('react-dom');
+	const root = createRoot(document.getElementById('header-root'));
+	const resources = Object.fromEntries(['en', 'kr', 'ru'].map(locale => [locale,
+		Object.fromEntries(['common', 'gyms', 'admin-workspace'].map(namespace => [namespace,
+			JSON.parse(fs.readFileSync(path.join(__dirname, '../public/locales', locale, namespace + '.json'), 'utf8')),
+		])),
+	]));
+	const i18n = require('i18next').createInstance();
+	await i18n.init({ resources, lng: 'en', fallbackLng: 'en', ns: ['common', 'gyms'], defaultNS: 'common', initImmediate: false });
+	let user = { _id: 'a'.repeat(24), memberType: 'USER', memberStatus: 'ACTIVE' }, mount = 0;
+	const navigations = [], logouts = [];
+	const router = { pathname: '/trainer', asPath: '/trainer?sort=createdAt', query: {}, locale: 'en', isReady: true,
+		push: async (href, as, options) => { navigations.push({ href, as, options }); router.locale = options.locale; return true; },
+	};
+	const link = React.forwardRef(function HeaderLink({ href, children, passHref, scroll, ...props }, ref) {
+		return React.createElement('a', { ...props, ref, href: typeof href === 'string' ? href : href.pathname }, children);
+	});
+	const Top = loadTs(path.join(__dirname, '../libs/components/Top.tsx'), {
+		'@mui/material': { ...require('@mui/material'), useMediaQuery: () => false },
+		'@mui/icons-material': { Logout: require('@mui/icons-material/Logout').default },
+		'@apollo/client': { useReactiveVar: variable => variable() },
+		'../../apollo/store': { userVar: () => user },
+		'next/router': { useRouter: () => router, withRouter: component => component },
+		'next/link': { __esModule: true, default: link },
+		'next-i18next': { useTranslation: (namespace = 'common') => ({ t: i18n.getFixedT(router.locale || 'en', namespace), i18n }) },
+		'../hooks/useDeviceDetect': { __esModule: true, default: () => 'desktop' },
+		'../auth': { logOut: (...args) => { logouts.push(args); } },
+		'framer-motion': { motion: { create: component => component }, useReducedMotion: () => true },
+		'./GlobalProgramSearch': { __esModule: true, default: () => null },
+		'./program/ProgramsNavigation': { ProgramsHeader: () => null },
+	}).default;
+	const originalError = console.error;
+	console.error = (message, ...args) => {
+		if (String(message).includes('useLayoutEffect does nothing on the server')) return;
+		originalError(message, ...args);
+	};
+	const tick = () => new Promise(resolve => setTimeout(resolve, 20));
+	const render = (fresh = false) => { if (fresh) mount++; flushSync(() => root.render(React.createElement(Top, { key: mount, router }))); };
+	const checkLocale = (document, locale) => {
+		const button = document.getElementById('default-language-button');
+		assert(button, 'wide desktop must exercise DefaultTop');
+		assert.equal(button.getAttribute('aria-label'), i18n.getFixedT(locale, 'common')('Program navigation.Language', { locale: locale.toUpperCase() }));
+		assert.equal(button.getAttribute('aria-haspopup'), 'menu');
+		const flag = button.querySelector('img');
+		assert.equal(flag.getAttribute('src'), '/img/flag/lang' + locale + '.png');
+		assert.equal(flag.alt, '');
+		assert(fs.existsSync(path.join(__dirname, '../public', flag.getAttribute('src').slice(1))));
+	};
+	const click = element => {
+		element.getBoundingClientRect = () => ({ x: 100, y: 20, top: 20, left: 100, right: 144, bottom: 64, width: 44, height: 44 });
+		flushSync(() => element.click());
+	};
+	const openLanguages = async () => {
+		click(document.getElementById('default-language-button')); await tick();
+		const menu = document.getElementById('default-language-menu');
+		assert.equal(menu.querySelector('[role="menu"]').getAttribute('aria-labelledby'), 'default-language-button');
+		assert.equal(document.getElementById('default-language-button').getAttribute('aria-expanded'), 'true');
+		const choices = [...menu.querySelectorAll('[role="menuitemradio"]')];
+		assert.deepEqual(choices.map(item => item.textContent), ['en', 'kr', 'ru'].map(locale => resources[router.locale].common['Program navigation'][locale]));
+		assert.deepEqual(choices.filter(item => item.getAttribute('aria-checked') === 'true').map(item => item.id), [router.locale]);
+		assert.deepEqual(choices.filter(item => item.classList.contains('Mui-selected')).map(item => item.id), [router.locale]);
+		for (const item of choices) assert.equal(item.querySelector('img').alt, '');
+		return choices;
+	};
+	try {
+		for (const locale of ['en', 'kr', 'ru']) for (const stored of [null, locale, locale === 'en' ? 'ru' : 'en', 'invalid-locale']) {
+			router.locale = locale;
+			if (stored === null) localStorage.removeItem('locale'); else localStorage.setItem('locale', stored);
+			const ssr = new JSDOM(renderToStaticMarkup(React.createElement(Top, { router })));
+			checkLocale(ssr.window.document, locale); ssr.window.close();
+			render(true); await tick(); checkLocale(document, locale);
+			assert.equal(localStorage.getItem('locale'), stored, 'mount must not overwrite the preference or use it as route state');
+			await openLanguages();
+			flushSync(() => document.querySelector('#default-language-menu [role="menu"]').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+			await tick();
+			assert.equal(document.getElementById('default-language-button').getAttribute('aria-expanded'), 'false');
+			pass(locale + ' DefaultTop SSR/refresh-equivalent mount, localized label/active choice and Escape with stored locale ' + stored);
+		}
+		localStorage.setItem('locale', 'en');
+		for (const locale of ['kr', 'ru', 'en']) {
+			router.locale = locale; router.pathname = '/program/detail'; router.asPath = '/program/detail?id=retained';
+			render(); checkLocale(document, locale); assert.equal(localStorage.getItem('locale'), 'en');
+		}
+		pass('DefaultTop follows locale changes and public navigation after mount without a storage update');
+		for (const [locale, activation] of [['kr', 'item'], ['ru', 'flag'], ['en', 'keyboard']]) {
+			const choices = await openLanguages(), target = choices.find(item => item.id === locale), before = navigations.length;
+			if (activation === 'keyboard') {
+				choices.find(item => item.getAttribute('aria-checked') === 'true').focus();
+				flushSync(() => document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
+				assert.equal(document.activeElement, target);
+				flushSync(() => target.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+			} else click(activation === 'flag' ? target.querySelector('img') : target);
+			await tick(); render();
+			assert.equal(navigations.length, before + 1);
+			assert.deepEqual(navigations.at(-1), { href: router.asPath, as: router.asPath, options: { locale } });
+			assert.equal(localStorage.getItem('locale'), locale); checkLocale(document, locale);
+			pass(locale + ' DefaultTop ' + activation + ' selection preserves the full route/query, preference write and one navigation');
+		}
+		for (const locale of ['en', 'kr', 'ru']) {
+			router.locale = locale;
+			for (const role of ['USER', 'TRAINER', 'ADMIN']) {
+				user = { _id: 'a'.repeat(24), memberType: role, memberStatus: 'ACTIVE' }; render(true);
+				assert(document.querySelector('.router-box a[href="' + (role === 'ADMIN' ? '/_admin' : '/mypage') + '"]'));
+				click(document.querySelector('.login-user')); await tick();
+				const expected = role === 'ADMIN' ? resources[locale]['admin-workspace'].logout : resources[locale].common['Program navigation'].Logout;
+				const logout = [...document.querySelectorAll('#basic-menu [role="menuitem"]')].find(item => item.textContent.trim() === expected);
+				assert(logout, locale + ' ' + role + ' localized logout');
+				const before = logouts.length; click(logout);
+				assert.equal(logouts.length, before + 1); assert.deepEqual(logouts.at(-1), []);
+			}
+			user = { _id: '', memberType: '', memberStatus: '' }; render(true);
+			assert.equal(document.querySelector('.join-box').textContent.trim(), resources[locale].common.Login + ' / ' + resources[locale].common.Register);
+			assert.equal(document.querySelector('.join-box').closest('a').getAttribute('href'), '/account/join');
+			pass(locale + ' DefaultTop USER/TRAINER logout, unchanged ADMIN label/destination/logout call and guest Login/Register');
+		}
+		for (const locale of [undefined, 'unsupported']) { router.locale = locale; render(true); checkLocale(document, 'en'); }
+		pass('missing/unsupported route locale safely uses the existing English flag and label');
+	} finally {
+		flushSync(() => root.unmount()); console.error = originalError; dom.window.close();
+		for (const [name, descriptor] of Object.entries(previousGlobals)) {
+			if (descriptor) Object.defineProperty(global, name, descriptor); else delete global[name];
+		}
+	}
+}
 async function integration() {
 	const sharp = require('node:module').createRequire(path.join(__dirname, '../../gymflow/package.json'))('sharp');
 	const fixturePng = await sharp({ create: { width: 2, height: 2, channels: 3, background: 'red' } }).png().toBuffer();
@@ -569,7 +707,16 @@ async function integration() {
 						'#user-profile-page [autocomplete="username"], #user-profile-page input[type="password"]',
 					),
 				);
-				assert.equal(document.querySelectorAll('.user-account-navigation a').length, 4);
+				assert.deepEqual(
+					[...document.querySelectorAll('.user-account-navigation a')].map((anchor) => anchor.getAttribute('href')),
+					[
+						'/mypage?category=myBookings',
+						'/mypage?category=myFavorites',
+						'/mypage?category=myArticles',
+						'/mypage?category=followers',
+						'/mypage?category=myProfile',
+					],
+				);
 				assert.equal(select('.user-account-navigation a:nth-child(3)').getAttribute('href'), '/mypage?category=myArticles');
 				assert.ok(select('.user-account-navigation a[aria-current="page"]').href.includes('myProfile'));
 				assert.equal(document.querySelectorAll('.programs-bottom-navigation a').length, 5);
@@ -852,6 +999,7 @@ async function integration() {
 (async () => {
 	await locales();
 	legacyNavigation();
+	await defaultTopLocales();
 	if (!process.argv.includes('--navigation-only')) await integration();
 	output(checks + (process.argv.includes('--navigation-only')
 		? ' USER Profile locale/navigation checks passed. No backend/database access.'

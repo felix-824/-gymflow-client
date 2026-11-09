@@ -39,7 +39,7 @@ const DefaultTop = () => {
 	const [motionReady, setMotionReady] = useState(false);
 	const [searchHeight, setSearchHeight] = useState(0);
 	const [anchorEl2, setAnchorEl2] = useState<null | HTMLElement>(null);
-	const [lang, setLang] = useState<string | null>('en');
+	const lang = router.locale === 'kr' || router.locale === 'ru' ? router.locale : 'en';
 	const drop = Boolean(anchorEl2);
 	const [colorChange, setColorChange] = useState(false);
 	const [anchorEl, setAnchorEl] = React.useState<any | HTMLElement>(null);
@@ -52,15 +52,6 @@ const DefaultTop = () => {
 	useEffect(() => {
 		setMotionReady(true);
 	}, []);
-
-	useEffect(() => {
-		if (localStorage.getItem('locale') === null) {
-			localStorage.setItem('locale', 'en');
-			setLang('en');
-		} else {
-			setLang(localStorage.getItem('locale'));
-		}
-	}, [router]);
 
 	useEffect(() => {
 		switch (router.pathname) {
@@ -90,10 +81,11 @@ const DefaultTop = () => {
 
 	const langChoice = useCallback(
 		async (e: any) => {
-			setLang(e.currentTarget.id);
-			localStorage.setItem('locale', e.currentTarget.id);
+			const nextLocale = e.currentTarget.id;
+			if (!['en', 'kr', 'ru'].includes(nextLocale)) return;
+			localStorage.setItem('locale', nextLocale);
 			setAnchorEl2(null);
-			await router.push(router.asPath, router.asPath, { locale: e.currentTarget.id });
+			await router.push(router.asPath, router.asPath, { locale: nextLocale });
 		},
 		[router],
 	);
@@ -265,7 +257,7 @@ const DefaultTop = () => {
 										)}
 										<MenuItem onClick={() => logOut()}>
 											<Logout fontSize="small" style={{ color: 'blue', marginRight: '10px' }} />
-											{admin ? adminWorkspaceLabels(router.locale).logout : 'Logout'}
+											{admin ? adminWorkspaceLabels(router.locale).logout : t('Program navigation.Logout')}
 										</MenuItem>
 									</Menu>
 								</>
@@ -283,49 +275,72 @@ const DefaultTop = () => {
 							<div className={'lan-box'}>
 								<Button
 									disableRipple
+									id="default-language-button"
 									className="btn-lang"
+									aria-label={t('Program navigation.Language', { locale: lang.toUpperCase() })}
+									aria-haspopup="menu"
+									aria-expanded={drop}
+									aria-controls={drop ? 'default-language-menu' : undefined}
 									onClick={langClick}
 									endIcon={<CaretDown size={14} color="#616161" weight="fill" />}
 								>
 									<Box component={'div'} className={'flag'}>
-										{lang !== null ? (
-											<img src={`/img/flag/lang${lang}.png`} alt={'usaFlag'} />
-										) : (
-											<img src={`/img/flag/langen.png`} alt={'usaFlag'} />
-										)}
+										<img src={`/img/flag/lang${lang}.png`} alt="" />
 									</Box>
 								</Button>
 
-								<StyledMenu anchorEl={anchorEl2} open={drop} onClose={langClose} sx={{ position: 'absolute' }}>
-									<MenuItem disableRipple onClick={langChoice} id="en">
+								<StyledMenu
+									id="default-language-menu"
+									anchorEl={anchorEl2}
+									open={drop}
+									onClose={langClose}
+									MenuListProps={{ 'aria-labelledby': 'default-language-button' }}
+									sx={{ position: 'absolute' }}
+								>
+									<MenuItem
+										disableRipple
+										onClick={langChoice}
+										id="en"
+										role="menuitemradio"
+										aria-checked={lang === 'en'}
+										selected={lang === 'en'}
+									>
 										<img
 											className="img-flag"
 											src={'/img/flag/langen.png'}
-											onClick={langChoice}
-											id="en"
-											alt={'usaFlag'}
+											alt=""
 										/>
-										{t('English')}
+										{t('Program navigation.en')}
 									</MenuItem>
-									<MenuItem disableRipple onClick={langChoice} id="kr">
+									<MenuItem
+										disableRipple
+										onClick={langChoice}
+										id="kr"
+										role="menuitemradio"
+										aria-checked={lang === 'kr'}
+										selected={lang === 'kr'}
+									>
 										<img
 											className="img-flag"
 											src={'/img/flag/langkr.png'}
-											onClick={langChoice}
-											id="kr"
-											alt={'koreanFlag'}
+											alt=""
 										/>
-										{t('Korean')}
+										{t('Program navigation.kr')}
 									</MenuItem>
-									<MenuItem disableRipple onClick={langChoice} id="ru">
+									<MenuItem
+										disableRipple
+										onClick={langChoice}
+										id="ru"
+										role="menuitemradio"
+										aria-checked={lang === 'ru'}
+										selected={lang === 'ru'}
+									>
 										<img
 											className="img-flag"
 											src={'/img/flag/langru.png'}
-											onClick={langChoice}
-											id="ru"
-											alt={'russiaFlag'}
+											alt=""
 										/>
-										{t('Russian')}
+										{t('Program navigation.ru')}
 									</MenuItem>
 								</StyledMenu>
 							</div>
