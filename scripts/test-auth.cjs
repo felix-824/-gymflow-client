@@ -71,7 +71,7 @@ async function unit() {
 	const diagnostics = program.getSemanticDiagnostics(program.getSourceFile(typeFile));
 	assert.deepEqual(diagnostics.map((item) => ts.flattenDiagnosticMessageText(item.messageText, '\n')), []);
 	pass('public signup types accept USER and reject TRAINER/ADMIN inputs and role arguments');
-	const { safeAuthDestination, roleAuthDestination, authErrorMessage } = loadTs(path.join(__dirname, '../libs/auth-form.ts'));
+	const { safeAuthDestination, roleAuthDestination, authErrorMessage, accountAuthErrorKind, accountAuthErrorMessage } = loadTs(path.join(__dirname, '../libs/auth-form.ts'));
 	for (const value of [
 		undefined,
 		null,
@@ -129,15 +129,23 @@ async function unit() {
 		'connection',
 	);
 	assert.equal(authErrorMessage(null, 'connection', 'fallback'), 'fallback');
-	pass('backend validation/business errors remain readable; connection failures use a safe localized message');
+	assert.equal(authErrorMessage(new Error('Existing non-Account message'), 'connection', 'fallback'), 'Existing non-Account message');
+	assert.equal(authErrorMessage({ graphQLErrors: [{ message: 'A pending or approved trainer application already exists' }] }, 'connection', 'fallback'), 'A pending or approved trainer application already exists');
+	pass('shared helper retains original validation/business/plain-error pass-through and network/fallback semantics');
+	assert.equal(accountAuthErrorMessage(new Error('PRIVATE_INTERNAL_DETAILS'), 'connection', 'fallback'), 'fallback');
+	assert.equal(accountAuthErrorMessage(null, 'connection', 'fallback'), 'fallback');
+	assert.equal(accountAuthErrorMessage({ graphQLErrors: [{ message: 'Wrong password, try again!' }] }, 'connection', 'fallback'), 'fallback');
+	pass('Account formatter stays safe independently of shared-helper pass-through semantics');
 	const i18n = require('i18next').createInstance();
 	const resources = Object.fromEntries(
 		['en', 'kr', 'ru'].map((locale) => [
 			locale,
-			{ common: JSON.parse(fs.readFileSync(path.join(__dirname, '../public/locales', locale, 'common.json'), 'utf8')) },
+			Object.fromEntries(['common', 'auth-errors'].map(namespace => [namespace,
+				JSON.parse(fs.readFileSync(path.join(__dirname, '../public/locales', locale, namespace + '.json'), 'utf8')),
+			])),
 		]),
 	);
-	await i18n.init({ resources, lng: 'en', defaultNS: 'common', ns: ['common'], initImmediate: false });
+	await i18n.init({ resources, lng: 'en', defaultNS: 'common', ns: ['common', 'auth-errors'], initImmediate: false });
 	for (const locale of ['en', 'kr', 'ru']) {
 		assert.deepEqual(Object.keys(resources[locale].common.Auth).sort(), Object.keys(resources.en.common.Auth).sort());
 		for (const key of Object.keys(resources.en.common.Auth)) {
@@ -147,6 +155,29 @@ async function unit() {
 		}
 	}
 	pass('EN/KR/RU Auth keys and actual i18next resolution, including intact non-ASCII text');
+	for (const locale of ['en', 'kr', 'ru']) {
+		const t = i18n.getFixedT(locale, 'common');
+		const labels = resources[locale]['auth-errors'];
+		assert.deepEqual(Object.keys(labels).sort(), Object.keys(resources.en['auth-errors']).sort());
+		const messages = { credentials: labels['Invalid credentials'], duplicate: labels['Duplicate registration'] };
+		const cases = [
+			['wrong password', { graphQLErrors: [{ message: 'Wrong password, try again!' }] }, 'credentials', messages.credentials],
+			['unknown member', { graphQLErrors: [{ message: 'No member with that member nick!' }] }, 'credentials', messages.credentials],
+			['duplicate signup', { graphQLErrors: [{ message: 'Bad Request Exception', extensions: { originalError: { message: ['Already used member nick or phone!'] } } }] }, 'duplicate', messages.duplicate],
+			['network failure', { networkError: new Error('PRIVATE_NETWORK_DETAILS') }, 'network', t('Auth.Connection error')],
+			['unrecognized failure', { graphQLErrors: [{ message: 'PRIVATE_DATABASE_DETAILS' }] }, 'unknown', t('Auth.Auth error')],
+			['plain unknown failure', new Error('PRIVATE_INTERNAL_DETAILS'), 'unknown', t('Auth.Auth error')],
+			['mixed validation', { graphQLErrors: [{ message: 'Bad Request Exception', extensions: { originalError: { message: ['Already used member nick or phone!', 'PRIVATE_VALIDATION_DETAILS'] } } }] }, 'unknown', t('Auth.Auth error')],
+		];
+		for (const [name, error, kind, expected] of cases) {
+			assert.equal(accountAuthErrorKind(error), kind);
+			const result = accountAuthErrorMessage(error, t('Auth.Connection error'), t('Auth.Auth error'), messages);
+			assert.equal(result, expected);
+			assert(!result.includes('PRIVATE_'));
+			if (locale !== 'en') assert.notEqual(result, resources.en['auth-errors']['Invalid credentials']);
+			pass(locale + ' localized auth: ' + name);
+		}
+	}
 }
 async function logoutContract() {
 	const store = loadTs(path.join(__dirname, '../apollo/store.ts'));
@@ -293,8 +324,12 @@ async function integration() {
 			'../../apollo/client': { initializeApollo: () => client },
 			'../../apollo/store': store,
 		});
-		const resources = JSON.parse(fs.readFileSync(path.join(__dirname, '../public/locales/en/common.json'), 'utf8'));
-		const t = (key) => key.split('.').reduce((value, part) => value?.[part], resources) || key;
+		const namespaces = Object.fromEntries(['common', 'auth-errors'].map(namespace => [namespace,
+			JSON.parse(fs.readFileSync(path.join(__dirname, '../public/locales/en', namespace + '.json'), 'utf8')),
+		]));
+		const resources = namespaces.common;
+		const i18n = require('i18next').createInstance();
+		await i18n.init({ resources: { en: namespaces }, lng: 'en', defaultNS: 'common', ns: ['common', 'auth-errors'], initImmediate: false });
 		const router = {
 			pathname: '/account/join',
 			query: {},
@@ -313,7 +348,7 @@ async function integration() {
 				default: ({ href, children, passHref, ...props }) => React.createElement('a', { ...props, href }, children),
 			},
 			'next/head': noop,
-			'next-i18next': { useTranslation: () => ({ t }) },
+			'next-i18next': { useTranslation: (namespace = 'common') => ({ t: i18n.getFixedT(router.locale, namespace), i18n }) },
 			'next-i18next/serverSideTranslations': { serverSideTranslations: async () => ({}) },
 			'../../libs/auth': auth,
 			'../../../apollo/store': store,
@@ -468,6 +503,7 @@ async function integration() {
 		await auth.invalidateSession();
 		submit();
 		await until(() => document.querySelector('[role="alert"]'));
+		assert.equal(select('[role="alert"]').textContent, namespaces['auth-errors']['Duplicate registration']);
 		assert.ok(
 			select('[role="alert"]').textContent.includes('nick') || select('[role="alert"]').textContent.includes('phone'),
 		);
@@ -477,8 +513,11 @@ async function integration() {
 		input('nick', 'auth-nickname-too-long');
 		submit();
 		await until(() => document.querySelector('[role="alert"]'));
-		assert.ok(select('[role="alert"]').textContent.includes('memberNick'));
-		pass('real Nest validation response is displayed as field validation rather than generic Bad Request');
+		assert.equal(select('[role="alert"]').textContent, resources.Auth['Auth error']);
+		assert.ok(!select('[role="alert"]').textContent.includes('memberNick'));
+		assert.equal(select('form').getAttribute('aria-describedby'), select('[role="alert"]').id);
+		assert.equal(select('.auth-submit').disabled, false);
+		pass('real Nest validation shows the localized safe fallback without leaking memberNick; the alert stays connected and the form retryable');
 		click('.auth-mode-switch button:first-child');
 		input('nick', fixture.user.memberNick);
 		input('password', 'wrongpass');

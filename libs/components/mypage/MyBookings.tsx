@@ -586,7 +586,7 @@ const MyBookings = () => {
 							<Button onClick={() => void updateUserInfo(getJwtToken())}>{t('MyBookings.Retry')}</Button>
 						)}
 						{access === 'guest' && (
-							<Link href={{ pathname: '/account/join', query: { referrer: returnUrl } }}>{t('Login / Register')}</Link>
+							<Link href={{ pathname: '/account/join', query: { referrer: returnUrl } }}>{t('Login')} / {t('Register')}</Link>
 						)}
 						{access === 'forbidden' && <Link href="/mypage">{t('My Page')}</Link>}
 					</div>

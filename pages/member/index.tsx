@@ -19,7 +19,7 @@ import { detailErrorState, matchesDetailId } from '../../libs/detail-request';
 import DetailRequestState from '../../libs/components/common/DetailRequestState';
 
 export const getStaticProps = async ({ locale }: { locale: string }) => ({
-	props: { ...(await serverSideTranslations(locale, ['common', 'detail-recovery'])) },
+	props: { ...(await serverSideTranslations(locale, ['common', 'detail-recovery', 'member'])) },
 });
 
 const MemberPage: NextPage = () => {
@@ -31,6 +31,7 @@ const MemberPage: NextPage = () => {
 const MemberRead = ({ memberId }: { memberId: string | null }) => {
 	const router = useRouter();
 	const { t } = useTranslation('detail-recovery');
+	const { t: memberT } = useTranslation('member');
 	const { data, loading, error, refetch } = useQuery<{ getMember: PublicMember }>(GET_MEMBER, {
 		variables: { input: memberId },
 		skip: !router.isReady || !memberId,
@@ -88,10 +89,10 @@ const MemberRead = ({ memberId }: { memberId: string | null }) => {
 				) : (
 					<>
 						<MemberMenu key={'identity:' + member._id} member={member} refreshing={loading} onFollowChange={() => refetch({ input: member._id })} />
-						<nav className="public-member-tabs" aria-label="Member content">
+						<nav className="public-member-tabs" aria-label={memberT('Member content')}>
 							{categories.map(({ key, label }) => (
 								<Link key={key} href={{ pathname: '/member', query: { memberId: member._id, category: key } }} scroll={false} aria-current={category === key ? 'page' : undefined}>
-									{label}
+									{memberT(label)}
 								</Link>
 							))}
 						</nav>

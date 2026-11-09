@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import { useTranslation } from 'next-i18next';
 import { useMutation, useReactiveVar } from '@apollo/client';
 import { Button } from '@mui/material';
 import { SUBSCRIBE, UNSUBSCRIBE } from '../../../apollo/user/mutation';
 import { authReadyVar, userVar } from '../../../apollo/store';
 import { PublicMember } from '../../types/member/member';
 import { MemberType } from '../../enums/member.enum';
-import { Messages, REACT_APP_API_URL } from '../../config';
+import { REACT_APP_API_URL } from '../../config';
 import { sweetErrorHandling, sweetTopSmallSuccessAlert } from '../../sweetAlert';
 
 interface MemberMenuProps {
@@ -17,6 +18,7 @@ interface MemberMenuProps {
 }
 
 const MemberMenu = ({ member, refreshing, onFollowChange }: MemberMenuProps) => {
+	const { t } = useTranslation('member');
 	const user = useReactiveVar(userVar);
 	const authReady = useReactiveVar(authReadyVar);
 	const [busy, setBusy] = useState(false);
@@ -40,13 +42,13 @@ const MemberMenu = ({ member, refreshing, onFollowChange }: MemberMenuProps) => 
 	const changeFollow = async () => {
 		if (busy || refreshing || self) return;
 		try {
-			if (!user._id) throw new Error(Messages.error2);
+			if (!user._id) throw new Error(t('Sign in required'));
 			setBusy(true);
-			await (followed ? unsubscribe : subscribe)({ variables: { input: member._id } });
+			await (followed ? unsubscribe : subscribe)({ variables: { input: member._id }, context: { handleErrorLocally: true } });
 			await onFollowChange();
-			await sweetTopSmallSuccessAlert(followed ? 'Unfollowed!' : 'Followed!', 800);
+			await sweetTopSmallSuccessAlert(t(followed ? 'Unfollowed' : 'Followed'), 800);
 		} catch (err) {
-			await sweetErrorHandling(err);
+			await sweetErrorHandling({ message: t(user._id ? 'Member update error' : 'Sign in required') });
 		} finally {
 			setBusy(false);
 		}
@@ -55,25 +57,25 @@ const MemberMenu = ({ member, refreshing, onFollowChange }: MemberMenuProps) => 
 	return (
 		<header className="public-member-identity">
 			<div className="public-member-person">
-				<Image unoptimized className="public-member-avatar" src={image && image !== failedImage ? image : '/img/profile/defaultUser.svg'} onError={() => setFailedImage(image)} alt={name + ' profile photo'} width={104} height={104} />
+				<Image unoptimized className="public-member-avatar" src={image && image !== failedImage ? image : '/img/profile/defaultUser.svg'} onError={() => setFailedImage(image)} alt={t('Profile photo', { name })} width={104} height={104} />
 				<div className="public-member-name">
-					<p className="public-member-role">{member.memberType === MemberType.TRAINER ? 'Trainer' : 'Member'}</p>
+					<p className="public-member-role">{t(member.memberType === MemberType.TRAINER ? 'Trainer' : 'Member')}</p>
 					<h1>{name}</h1>
 					{name !== member.memberNick && <p className="public-member-handle">@{member.memberNick}</p>}
 				</div>
 				<div className="public-member-action">
-					{self ? <Link href="/mypage" className="public-member-account">My account</Link> : (
+					{self ? <Link href="/mypage" className="public-member-account">{t('My account')}</Link> : (
 						<Button className={followed ? 'public-member-unfollow' : 'public-member-follow'} variant={followed ? 'outlined' : 'contained'} disableElevation disabled={!authReady || busy || refreshing} aria-busy={busy} onClick={() => void changeFollow()}>
-							{busy ? 'Updating…' : followed ? 'Unfollow' : 'Follow'}
+							{t(busy ? 'Updating' : followed ? 'Unfollow' : 'Follow')}
 						</Button>
 					)}
 				</div>
 			</div>
 			{member.memberDesc?.trim() && <p className="public-member-bio">{member.memberDesc.trim()}</p>}
-			<nav className="public-member-counts" aria-label="Member statistics">
+			<nav className="public-member-counts" aria-label={t('Member statistics')}>
 				{counts.map(({ category, label, value }) => (
 					<Link passHref key={category} href={{ pathname: '/member', query: { memberId: member._id, category } }} scroll={false}>
-						{typeof value === 'number' && <strong>{value.toLocaleString()}</strong>}<span>{label}</span>
+						{typeof value === 'number' && <strong>{value.toLocaleString()}</strong>}<span>{t(label)}</span>
 					</Link>
 				))}
 			</nav>

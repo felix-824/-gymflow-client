@@ -340,7 +340,7 @@ const MyFavorites = () => {
 					)}
 					{access === 'guest' && (
 						<Link href={{ pathname: '/account/join', query: { referrer: '/mypage?category=myFavorites' } }}>
-							{t('Login / Register')}
+								{t('Login')} / {t('Register')}
 						</Link>
 					)}
 					{access === 'forbidden' && <Link href="/mypage">{t('My Page')}</Link>}

@@ -88,7 +88,7 @@ async function main() {
 		}
 		const Home = () => React.createElement('div', null, store.userVar()._id ? 'INVALID AUTHENTICATED HOME' : 'ANONYMOUS HOME');
 		root = createRoot(document.getElementById('root'));
-		function render() { flushSync(() => root.render(React.createElement(React.Profiler, { id: 'app', onRender: () => frames.push(document.body.textContent) }, React.createElement(App, { Component: router.pathname === '/' || router.pathname === '/program' ? Home : role === 'ADMIN' ? Admin : MemberPage, pageProps: {} })))); }
+		function render() { flushSync(() => root.render(React.createElement(React.Profiler, { id: 'app', onRender: () => frames.push(document.body.textContent) }, React.createElement(App, { Component: router.pathname === '/' || router.pathname === '/program' ? Home : role === 'ADMIN' ? Admin : MemberPage, pageProps: {}, router })))); }
 		async function signIn(nextRole) {
 			role = nextRole;
 			const id = 'a'.repeat(24), sid = 'b'.repeat(24);

@@ -24,6 +24,13 @@ const { createRoot } = require('react-dom/client');
 const act = React.act || require('react-dom/test-utils').act;
 const mui = require('@mui/material');
 const base = path.resolve(__dirname, '..');
+const resources = Object.fromEntries(['en', 'kr', 'ru'].map(locale => [locale,
+	Object.fromEntries(['common', 'member', 'detail-recovery'].map(namespace => [namespace,
+		JSON.parse(fs.readFileSync(path.join(base, 'public/locales', locale, namespace + '.json'), 'utf8')),
+	])),
+]));
+const i18n = require('i18next').createInstance();
+i18n.init({ resources, lng: 'en', ns: ['common', 'member', 'detail-recovery'], defaultNS: 'common', initImmediate: false });
 let width = 1440, device = 'desktop', user = { _id: '', memberType: '', memberStatus: '' }, ready = true, authError = '', session = 'fixture-session';
 let mutationAction = async () => {}, refetchAction = async () => {}, responses = {}, queries = [], mutations = [], notices = [], replacements = [], refetches = [], checks = 0;
 const router = { pathname: '/member', query: {}, locale: 'en', isReady: true, replace: async (value) => { replacements.push(value); }, push: async value => { replacements.push(value); } };
@@ -33,8 +40,8 @@ const mocks = {
 	'next/head': { __esModule: true, default: () => null },
 	'next/link': { __esModule: true, default: ({ href, passHref, scroll, children, ...props }) => React.createElement('a', { ...props, href: typeof href === 'string' ? href : href.pathname + '?' + new URLSearchParams(href.query).toString() }, children) },
 	'next/image': { __esModule: true, default: ({ unoptimized, ...props }) => React.createElement('img', props) },
-	'next-i18next': { useTranslation: () => ({ t: (key) => key, i18n: { language: router.locale } }) },
-	'next-i18next/serverSideTranslations': { serverSideTranslations: async () => ({}) },
+	'next-i18next': { useTranslation: namespace => ({ t: i18n.getFixedT(router.locale, namespace ?? 'common'), i18n }) },
+	'next-i18next/serverSideTranslations': { serverSideTranslations: async (locale, namespaces) => ({ _nextI18Next: { initialI18nStore: { [locale]: Object.fromEntries(namespaces.map(namespace => [namespace, resources[locale][namespace]])) } } }) },
 	'@mui/material': { ...mui, useMediaQuery: () => width < 768 },
 	'@apollo/client': {
 		useReactiveVar: value => value === 'ready' ? ready : value === 'authError' ? authError : user,
@@ -111,6 +118,69 @@ function peopleReset() {
  mutationAction = async () => {}; refetchAction = async () => {};
  responses.GET_MEMBER_FOLLOWERS = { data: { getMemberFollowers: { list: [{ _id: 'follower-relation', followingId: id, followerId: third, followerData: followerPerson, followingData: followingPerson, meFollowed: [], meLiked: [] }], metaCounter: [{ total: 6 }] } } };
  responses.GET_MEMBER_FOLLOWINGS = { data: { getMemberFollowings: { list: [{ _id: 'following-relation', followerId: id, followingId: other, followingData: followingPerson, followerData: followerPerson, meFollowed: [{ followingId: other, followerId: id, myFollowing: true }], meLiked: [] }], metaCounter: [{ total: 6 }] } } };
+}
+async function localizationChecks() {
+ const host=document.createElement('div'); document.body.appendChild(host); const root=createRoot(host);
+ for(const locale of ['en','kr','ru']) {
+  router.locale=locale; const copy=resources[locale].member;
+  for(const [direction,Component,operation,field,name,label,targetId] of [
+   ['followers',Followers,'GET_MEMBER_FOLLOWERS','getMemberFollowers',followerPerson.memberFullName,'Follow',third],
+   ['followings',Followings,'GET_MEMBER_FOLLOWINGS','getMemberFollowings',followingPerson.memberFullName,'Unfollow',other],
+  ]) {
+   for(width of [1440,768,390]) {
+    peopleReset(); router.query={category:direction}; device=width===390?'mobile':'desktop';
+    const doc=documentOf(Component,{memberId:id}); const title=copy[direction==='followers'?'Followers':'Following'];
+    assert.equal(doc.querySelector('.member-people').getAttribute('aria-label'),title);
+    assert.equal(doc.querySelector('h1').textContent,title);
+    assert.equal(doc.querySelector('.member-people-navigation').getAttribute('aria-label'),copy['Follow lists']);
+    assert.equal(doc.querySelector('.member-person-actions .MuiButton-root').textContent,copy[label]);
+    assert(doc.querySelector('button[aria-label="'+copy[label+' member'].replace('{{name}}',name)+'"]'));
+    assert(doc.querySelector('button[aria-label="'+copy['Like member'].replace('{{name}}',name)+'"]'));
+    assert(doc.body.textContent.includes(name));
+    assert(doc.querySelector('button[aria-label="'+copy['Go to page'].replace('{{page}}','2')+'"]'));
+   }
+   pass(locale+' '+direction+': translated heading/navigation/actions/aria/pagination at 390/768/1440');
+   for(const state of ['loading','error','empty']) {
+    peopleReset(); responses[operation]=state==='loading'?{loading:true}:state==='error'?{error:new Error('PRIVATE_LIST_ERROR')}:{data:{[field]:{list:[],metaCounter:[]}}};
+    const doc=documentOf(Component,{memberId:id});
+    const key=state==='loading'?(direction==='followers'?'Loading followers':'Loading following'):state==='error'?'List error':direction==='followers'?'Followers empty':'Following empty';
+    assert(doc.body.textContent.includes(copy[key])); assert(!doc.body.textContent.includes('PRIVATE_'));
+    if(state==='error') {
+     await act(async()=>root.render(React.createElement(Component,{key:locale+direction+state,memberId:id})));
+     const retry=host.querySelector('button'); assert.equal(retry.textContent,copy['Try again']);
+     await act(async()=>retry.click()); assert.equal(refetches.at(-1).operation,operation);
+    }
+   }
+   pass(locale+' '+direction+': localized loading/error/retry/empty states');
+   peopleReset(); let finish; mutationAction=()=>new Promise(resolve=>{finish=resolve;});
+   const view=async()=>act(async()=>root.render(React.createElement(Component,{key:locale+direction,memberId:id})));
+   await view(); const find=()=>host.querySelector('.member-person-actions .MuiButton-root');
+   await act(async()=>{find().click();find().click();});
+   assert.equal(mutations.length,1); assert.equal(find().textContent,copy.Updating); assert(find().disabled);
+   assert.equal(mutations[0].operation,direction==='followers'?'SUBSCRIBE':'UNSUBSCRIBE');
+   assert.equal(mutations[0].variables.input,targetId);
+   await act(async()=>finish()); assert.equal(refetches.at(-1).operation,operation);
+   mutationAction=async()=>{throw new Error('PRIVATE_MUTATION_ERROR');};
+   await act(async()=>find().click()); assert(host.textContent.includes(copy['Member update error']));
+   mutationAction=async()=>{}; refetchAction=async()=>{throw new Error('PRIVATE_REFRESH_ERROR');};
+   await act(async()=>find().click()); assert(host.textContent.includes(copy['Saved refresh error']));
+   assert(!host.textContent.includes('PRIVATE_'));
+   pass(locale+' '+direction+': pending/single dispatch/failed mutation/saved-but-stale feedback, exact target and refetch');
+  }
+  for(const state of ['loading','session','guest','invalid']) {
+   peopleReset();
+   if(state==='loading') ready=false;
+   if(state==='session') authError='PRIVATE_SESSION_ERROR';
+   if(state==='guest') user._id='';
+   if(state==='invalid') router.query.memberId='invalid';
+   const doc=documentOf(Account,{direction:'followers'});
+   assert(doc.body.textContent.includes(copy[state==='loading'?'Loading account':state==='session'?'Session error':state==='guest'?'Account sign in':'Member not found']));
+   if(state==='guest') assert.equal(doc.querySelector('a[href^="/account/join"]').getAttribute('href'),'/account/join?referrer='+encodeURIComponent('/mypage?category=followers'));
+   assert(!doc.body.textContent.includes('PRIVATE_'));
+  }
+  pass(locale+': translated account loading/session/guest/invalid states retain sign-in destination');
+ }
+ await act(async()=>root.unmount()); host.remove(); router.locale='en';
 }
 async function main() {
  for (width of [1440,1024,390]) for (const [Component, operation, key, identity] of [[Followers,'GET_MEMBER_FOLLOWERS','followingId','Follower Identity'],[Followings,'GET_MEMBER_FOLLOWINGS','followerId','Following Identity']]) {
@@ -220,6 +290,7 @@ async function main() {
   if(category==='programs'||category==='articles') assert.equal(actual.body.innerHTML,original.body.innerHTML);
  }
  pass('Public Member header/tabs unchanged for every category; Programs and Articles trees unchanged');
+ await localizationChecks();
  console.log(checks+' follow-list validation groups passed.'); dom.window.close();
 }
 main().catch(error=>{console.error(error);dom.window.close();process.exitCode=1;});

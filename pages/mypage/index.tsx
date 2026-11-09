@@ -55,10 +55,10 @@ function MyPageRecovery() {
 }
 
 export const getStaticProps = async ({ locale }: any) => {
-	if (process.env.NODE_ENV === 'development') await i18n?.reloadResources(locale, ['trainer-application', 'trainer-gym-access', 'gyms', 'reservation-venue', 'trainer-profile']);
+	if (process.env.NODE_ENV === 'development') await i18n?.reloadResources(locale, ['trainer-application', 'trainer-gym-access', 'gyms', 'reservation-venue', 'trainer-profile', 'member']);
 	return {
 		props: {
-			...(await serverSideTranslations(locale, ['common', 'trainer-application', 'trainer-gym-access', 'gyms', 'reservation-venue', 'trainer-profile'])),
+			...(await serverSideTranslations(locale, ['common', 'trainer-application', 'trainer-gym-access', 'gyms', 'reservation-venue', 'trainer-profile', 'member'])),
 		},
 	};
 };
@@ -125,7 +125,7 @@ const authError = useReactiveVar(authErrorVar);
 				)}
 				{access === 'guest' && (
 					<Link href={{ pathname: '/account/join', query: { referrer: '/mypage?category=myProfile' } }}>
-						{t('Login / Register')}
+						{t('Login')} / {t('Register')}
 					</Link>
 				)}
 			</div>

@@ -31,6 +31,7 @@ function loadTs(file, mocks = {}, cache = new Map()) {
 		if (name.endsWith('.css') || name.startsWith('swiper/css')) return {};
 		if (name.startsWith('.')) {
 			const resolved = path.resolve(path.dirname(file), name);
+			if (resolved.endsWith('.json')) return JSON.parse(fs.readFileSync(resolved, 'utf8'));
 			return loadTs(fs.existsSync(resolved + '.ts') ? resolved + '.ts' : resolved + '.tsx', mocks, cache);
 		}
 		return require(name);

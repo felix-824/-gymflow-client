@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/router';
+import { useTranslation } from 'next-i18next';
 import useDeviceDetect from '../../hooks/useDeviceDetect';
 import { Stack, Typography } from '@mui/material';
 import { BoardArticle } from '../../types/board-article/board-article';
@@ -103,6 +104,7 @@ const CommunityCard = (props: CommunityCardProps) => {
 };
 
 const MemberCommunityCard = ({ boardArticle, likeArticleHandler, busy }: CommunityCardProps) => {
+	const { t } = useTranslation('member');
 	const user = useReactiveVar(userVar);
 	const router = useRouter();
 	const [failedImage, setFailedImage] = useState('');
@@ -120,14 +122,14 @@ const MemberCommunityCard = ({ boardArticle, likeArticleHandler, busy }: Communi
 			)}
 			<div className="public-member-article-body">
 				<div className="public-member-article-meta">
-					<span>{boardArticle.articleCategory.replace(/_/g, ' ')}</span>
+					<span>{t('Categories.' + boardArticle.articleCategory, { defaultValue: boardArticle.articleCategory.replace(/_/g, ' ') })}</span>
 					{!Number.isNaN(date.getTime()) && <time dateTime={date.toISOString()}>{date.toLocaleDateString(router.locale === 'kr' ? 'ko' : router.locale ?? 'en', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'Asia/Seoul' })}</time>}
 				</div>
 				<h3><Link href={detail}>{boardArticle.articleTitle}</Link></h3>
 				<div className="public-member-article-footer">
 					{author && <Link href={author._id === user._id ? '/mypage' : { pathname: '/member', query: { memberId: author._id } }} className="public-member-article-author">{author.memberNick}</Link>}
-					<span>{boardArticle.articleViews.toLocaleString()} views</span>
-					<IconButton type="button" aria-label={`${liked ? 'Unlike' : 'Like'} article: ${boardArticle.articleTitle}`} aria-pressed={liked} disabled={busy} onClick={(event) => likeArticleHandler(event, user, boardArticle._id)}>
+					<span>{t('Article views', { value: boardArticle.articleViews.toLocaleString() })}</span>
+					<IconButton type="button" aria-label={t(liked ? 'Unlike article' : 'Like article', { title: boardArticle.articleTitle })} aria-pressed={liked} disabled={busy} onClick={(event) => likeArticleHandler(event, user, boardArticle._id)}>
 						{liked ? <FavoriteIcon /> : <FavoriteBorderIcon />}
 					</IconButton>
 					<span>{boardArticle.articleLikes.toLocaleString()}</span>

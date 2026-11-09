@@ -350,7 +350,7 @@ export const LeaveReview = () => {
 					<p>{t(`MyBookings.${access}`)}</p>
 					{access === 'guest' && (
 						<Link passHref href={{ pathname: '/account/join', query: { referrer: router.asPath } }}>
-							{t('Login / Register')}
+							{t('Login')} / {t('Register')}
 						</Link>
 					)}
 					{access === 'error' && (

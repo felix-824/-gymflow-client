@@ -15,16 +15,17 @@ import { useTranslation } from 'next-i18next';
 import { serverSideTranslations } from 'next-i18next/serverSideTranslations';
 import withLayoutBasic from '../../libs/components/layout/LayoutBasic';
 import { logIn, signUp } from '../../libs/auth';
-import { authErrorMessage, roleAuthDestination } from '../../libs/auth-form';
+import { accountAuthErrorMessage, roleAuthDestination } from '../../libs/auth-form';
 import { userVar } from '../../apollo/store';
 
 export const getStaticProps = async ({ locale }: any) => ({
-	props: { ...(await serverSideTranslations(locale, ['common'])) },
+	props: { ...(await serverSideTranslations(locale, ['common', 'auth-errors'])) },
 });
 
 const Join: NextPage = () => {
 	const router = useRouter();
 	const { t } = useTranslation('common');
+	const { t: authErrorT } = useTranslation('auth-errors');
 	const [input, setInput] = useState({ nick: '', password: '', confirmPassword: '', phone: '' });
 	const [loginView, setLoginView] = useState(true);
 	const [submitting, setSubmitting] = useState(false);
@@ -65,7 +66,10 @@ const Join: NextPage = () => {
 			else await signUp(input.nick, input.password, input.phone, { handleErrorLocally: true });
 			await router.push(roleAuthDestination(router.query.referrer, userVar()));
 		} catch (err: unknown) {
-			setError(authErrorMessage(err, t('Auth.Connection error'), t('Auth.Auth error')));
+			setError(accountAuthErrorMessage(err, t('Auth.Connection error'), t('Auth.Auth error'), {
+				credentials: authErrorT('Invalid credentials'),
+				duplicate: authErrorT('Duplicate registration'),
+			}));
 		} finally {
 			writeLock.current = false;
 			setSubmitting(false);

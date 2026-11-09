@@ -465,7 +465,7 @@ export default function TrainerDashboard() {
 						</p>
 						{access === 'guest' && (
 							<Link href={{ pathname: '/account/join', query: { referrer: router.asPath } }}>
-								{t('Login / Register')}
+								{t('Login')} / {t('Register')}
 							</Link>
 						)}
 						{access === 'forbidden' && <Link href="/mypage">{t('My Page')}</Link>}

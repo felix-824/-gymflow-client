@@ -24,6 +24,13 @@ const { createRoot } = require('react-dom/client');
 const act = React.act || require('react-dom/test-utils').act;
 const mui = require('@mui/material');
 const base = path.resolve(__dirname, '..');
+const resources = Object.fromEntries(['en', 'kr', 'ru'].map(locale => [locale,
+	Object.fromEntries(['common', 'member', 'detail-recovery'].map(namespace => [namespace,
+		JSON.parse(fs.readFileSync(path.join(base, 'public/locales', locale, namespace + '.json'), 'utf8')),
+	])),
+]));
+const i18n = require('i18next').createInstance();
+i18n.init({ resources, lng: 'en', ns: ['common', 'member', 'detail-recovery'], defaultNS: 'common', initImmediate: false });
 let width = 1440, device = 'desktop', user = { _id: '', memberType: '', memberStatus: '' }, ready = true, authError = '', session = 'fixture-session';
 let responses = {}, queries = [], mutations = [], notices = [], replacements = [], refetches = [], checks = 0;
 const router = { pathname: '/member', query: {}, locale: 'en', isReady: true, replace: async (value) => { replacements.push(value); }, push: async () => {} };
@@ -33,8 +40,8 @@ const mocks = {
 	'next/head': { __esModule: true, default: () => null },
 	'next/link': { __esModule: true, default: ({ href, passHref, scroll, children, ...props }) => React.createElement('a', { ...props, href: typeof href === 'string' ? href : href.pathname + '?' + new URLSearchParams(href.query).toString() }, children) },
 	'next/image': { __esModule: true, default: ({ unoptimized, ...props }) => React.createElement('img', props) },
-	'next-i18next': { useTranslation: ns => ({ t: key => ns === 'detail-recovery' ? JSON.parse(fs.readFileSync(path.join(base, 'public/locales', router.locale, 'detail-recovery.json'), 'utf8'))[key] : key, i18n: { language: router.locale } }) },
-	'next-i18next/serverSideTranslations': { serverSideTranslations: async () => ({}) },
+	'next-i18next': { useTranslation: namespace => ({ t: i18n.getFixedT(router.locale, namespace ?? 'common'), i18n }) },
+	'next-i18next/serverSideTranslations': { serverSideTranslations: async (locale, namespaces) => ({ _nextI18Next: { initialI18nStore: { [locale]: Object.fromEntries(namespaces.map(namespace => [namespace, resources[locale][namespace]])) } } }) },
 	'@mui/material': { ...mui, useMediaQuery: () => width < 768 },
 	'@apollo/client': {
 		useReactiveVar: value => value === 'ready' ? ready : value === 'authError' ? authError : user,
@@ -92,6 +99,77 @@ function documentOf(Component = Page, props = {}) {
 	const d = new JSDOM(renderToStaticMarkup(React.createElement(Component, props)));
 	d.window.document.querySelectorAll('style').forEach(e => e.remove());
 	return d.window.document;
+}
+async function localizationChecks() {
+	const host = document.createElement('div'); document.body.appendChild(host); const root = createRoot(host);
+	for (const locale of ['en', 'kr', 'ru']) {
+		router.locale = locale;
+		const copy = resources[locale].member, recovery = resources[locale]['detail-recovery'];
+		assert.deepEqual(Object.keys(copy).sort(), Object.keys(resources.en.member).sort());
+		const props = await load('pages/member/index.tsx').getStaticProps({ locale });
+		assert.deepEqual(props.props._nextI18Next.initialI18nStore[locale].member, copy);
+		for (width of [1440, 768, 390]) {
+			device = width === 390 ? 'mobile' : 'desktop'; reset('TRAINER', 'articles');
+			const doc = documentOf();
+			assert.deepEqual([...doc.querySelectorAll('.public-member-tabs a')].map(node => node.textContent), ['Programs', 'Articles', 'Followers', 'Following'].map(key => copy[key]));
+			assert.equal(doc.querySelector('.public-member-tabs').getAttribute('aria-label'), copy['Member content']);
+			assert.equal(doc.querySelector('.public-member-counts').getAttribute('aria-label'), copy['Member statistics']);
+			assert.equal(doc.querySelector('#member-articles-title').textContent, copy.Articles);
+			assert.equal(doc.querySelector('.public-member-role').textContent, copy.Trainer);
+			assert.equal(doc.querySelector('h1').textContent, member.memberFullName);
+			assert.equal(doc.querySelector('.public-member-bio').textContent, member.memberDesc);
+			assert.equal(doc.querySelector('.public-member-avatar').alt, copy['Profile photo'].replace('{{name}}', member.memberFullName));
+			assert.equal(doc.querySelector('.public-member-follow').textContent, copy.Follow);
+			assert.equal(doc.querySelector('.public-member-article h3').textContent, article.articleTitle);
+			assert(doc.querySelector('.public-member-article-footer').textContent.includes(copy['Article views'].replace('{{value}}', String(article.articleViews))));
+			assert(doc.querySelector('button[aria-label="' + copy['Go to page'].replace('{{page}}', '2') + '"]'));
+			pass(locale + ' / ' + width + ': real member content, tabs, roles, article data, alt and pagination translations');
+		}
+		for (const [Component, operation, noun] of [[Programs, 'GET_PROGRAMS', 'programs'], [Articles, 'GET_BOARD_ARTICLES', 'articles']]) {
+			for (const state of ['loading', 'error', 'empty']) {
+				reset(); responses[operation] = state === 'loading' ? { loading: true } : state === 'error' ? { error: new Error('PRIVATE_FIXTURE_ERROR') } : {};
+				const doc = documentOf(Component, { memberId: id });
+				const key = state === 'loading' ? 'Loading ' + noun : (noun === 'programs' ? 'Programs' : 'Articles') + (state === 'error' ? ' error' : ' empty');
+				assert(doc.body.textContent.includes(copy[key]));
+				assert(!doc.body.textContent.includes('PRIVATE_'));
+				if (state === 'error') {
+					await act(async () => root.render(React.createElement(Component, { key: locale + noun, memberId: id })));
+					assert.equal(host.querySelector('button').textContent, copy['Try again']);
+					await act(async () => host.querySelector('button').click());
+					assert(refetches.some(value => value.operation === operation));
+				}
+			}
+			pass(locale + ' ' + noun + ': localized loading/error/retry/empty with unchanged read/refetch');
+		}
+		for (const state of ['loading', 'error', 'invalid']) {
+			reset();
+			if (state === 'loading') responses.GET_MEMBER = { loading: true };
+			if (state === 'error') responses.GET_MEMBER = { error: new Error('PRIVATE_FIXTURE_ERROR') };
+			if (state === 'invalid') router.query.memberId = 'invalid';
+			assert(documentOf().body.textContent.includes(recovery[state === 'loading' ? 'profileLoading' : state]));
+		}
+		pass(locale + ': existing localized profile recovery retained');
+		reset();
+		const renderMenu = async (extra = {}) => act(async () => root.render(React.createElement(Menu, { key: locale, member, refreshing: false, onFollowChange: async () => refetches.push('profile'), ...extra })));
+		await renderMenu(); let finish;
+		await renderMenu({ onFollowChange: () => new Promise(resolve => { finish = resolve; }) });
+		await act(async () => host.querySelector('button').click());
+		assert.equal(host.querySelector('button').textContent, copy.Updating); assert(host.querySelector('button').disabled);
+		await act(async () => finish()); assert(notices.includes(copy.Followed));
+		await renderMenu({ member: { ...member, meFollowed: [{ myFollowing: true }] } });
+		assert.equal(host.querySelector('button').textContent, copy.Unfollow);
+		await act(async () => host.querySelector('button').click()); assert(notices.includes(copy.Unfollowed));
+		assert.deepEqual(mutations.map(value => value.operation), ['SUBSCRIBE', 'UNSUBSCRIBE']);
+		assert(mutations.every(value => value.variables.input === id && value.context.handleErrorLocally));
+		await renderMenu({ onFollowChange: async () => { throw new Error('PRIVATE_REFRESH_ERROR'); } });
+		await act(async () => host.querySelector('button').click()); assert(notices.includes(copy['Member update error']));
+		user._id = ''; await renderMenu(); const before = mutations.length;
+		await act(async () => host.querySelector('button').click());
+		assert.equal(mutations.length, before); assert(notices.includes(copy['Sign in required']));
+		assert(!notices.some(value => value.includes('PRIVATE_')));
+		pass(locale + ': localized follow/unfollow/pending/success/error/guest feedback preserves exact target and writes');
+	}
+	await act(async () => root.unmount()); host.remove(); router.locale = 'en';
 }
 async function main() {
 	for (const bad of [undefined, '', ['a'.repeat(24)], 'bad', ' '.repeat(24)]) assert.equal(publicMemberId(bad), null);
@@ -210,6 +288,7 @@ async function main() {
 		assert.equal(renderToStaticMarkup(React.createElement(layout(content))), renderToStaticMarkup(React.createElement(originalLayout(content))), pathname + ' ' + category + ' ' + role + ' ' + width); comparisons++;
 	}
 	pass(comparisons + ' unrelated layout/role/viewport outputs unchanged, excluding the two intentional My Page follow routes');
+	await localizationChecks();
 	console.log(checks + ' Public Member validation groups passed.');
 	console.log(knownSsrWarnings + ' expected MUI/JSDOM server-render useLayoutEffect warnings counted.');
 }
