@@ -55,10 +55,10 @@ function MyPageRecovery() {
 }
 
 export const getStaticProps = async ({ locale }: any) => {
-	if (process.env.NODE_ENV === 'development') await i18n?.reloadResources(locale, ['trainer-application', 'trainer-gym-access', 'gyms', 'reservation-venue', 'trainer-profile', 'member']);
+	if (process.env.NODE_ENV === 'development') await i18n?.reloadResources(locale, ['trainer-application', 'trainer-gym-access', 'gyms', 'reservation-venue', 'trainer-profile', 'member', 'auth-errors']);
 	return {
 		props: {
-			...(await serverSideTranslations(locale, ['common', 'trainer-application', 'trainer-gym-access', 'gyms', 'reservation-venue', 'trainer-profile', 'member'])),
+			...(await serverSideTranslations(locale, ['common', 'trainer-application', 'trainer-gym-access', 'gyms', 'reservation-venue', 'trainer-profile', 'member', 'auth-errors'])),
 		},
 	};
 };
@@ -135,7 +135,16 @@ const authError = useReactiveVar(authErrorVar);
 	if (category === 'followers' || category === 'followings') return <MemberFollowPage direction={category} />;
 	if (invalidCategory) return <MyPageRecovery />;
 
-	if (authError) return <p role='alert'>{authError}</p>;
+	if (authError) {
+		const messages: Record<string, string> = {
+			'Could not restore your session. Please retry.': 'Session restoration failed',
+			'Could not confirm sign out. Please retry.': 'Sign out confirmation failed',
+			'Signed out. Please reload to finish clearing your session.': 'Session clearing failed',
+			'Signed out. Could not open Home. Please retry navigation.': 'Home navigation failed',
+		};
+		const key = Object.prototype.hasOwnProperty.call(messages, authError) ? messages[authError] : 'Session error';
+		return <p role='alert'>{t('auth-errors:' + key, { nsSeparator: ':' })}</p>;
+	}
 if (!authReady || !user._id) return <p>{t('member:Loading account', { nsSeparator: ':' })}</p>;
 if (category === 'trainerSchedule') {
 	return user.memberType === 'TRAINER' ? <TrainerSchedule key={user._id} /> : (

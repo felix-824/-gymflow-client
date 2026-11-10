@@ -1,4 +1,9 @@
 {
 	"Invalid credentials": "The nickname or password is incorrect.",
-	"Duplicate registration": "That nickname or phone number is already in use."
+	"Duplicate registration": "That nickname or phone number is already in use.",
+	"Session restoration failed": "Could not restore your session. Please retry.",
+	"Sign out confirmation failed": "Could not confirm sign out. Please retry.",
+	"Session clearing failed": "Signed out. Please reload to finish clearing your session.",
+	"Home navigation failed": "Signed out. Could not open Home. Please retry navigation.",
+	"Session error": "We couldn't confirm your session. Please try again."
 }
