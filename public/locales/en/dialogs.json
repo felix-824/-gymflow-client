@@ -1,5 +1,9 @@
 {
 	"Confirm": "Confirm",
 	"Cancel": "Cancel",
-	"Delete comment": "Do you want to delete this comment?"
+	"Delete comment": "Do you want to delete this comment?",
+	"Request error": "We couldn't confirm the result. Check the current state before trying again.",
+	"Comment length": "Comments must contain 1–100 characters.",
+	"Select comment": "Select a comment to update.",
+	"Comment data": "Enter text to update your comment."
 }

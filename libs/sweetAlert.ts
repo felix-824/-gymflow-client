@@ -5,6 +5,9 @@ import { i18n } from 'next-i18next';
 import enDialogs from '../public/locales/en/dialogs.json';
 import krDialogs from '../public/locales/kr/dialogs.json';
 import ruDialogs from '../public/locales/ru/dialogs.json';
+import enMember from '../public/locales/en/member.json';
+import krMember from '../public/locales/kr/member.json';
+import ruMember from '../public/locales/ru/member.json';
 
 export const sweetErrorHandling = async (err: any) => {
 	await Swal.fire({
@@ -80,18 +83,54 @@ export const sweetLoginConfirmAlert = (msg: string) => {
 };
 
 export const sweetErrorAlert = async (msg: string, duration: number = 3000) => {
+	const locale = i18n?.language;
+	const dialogs = confirmationDialogLabels(locale);
+	const member = locale === 'kr' ? krMember : locale === 'ru' ? ruMember : enMember;
+	const messages = new Map<string, string>([
+		['please login first!', member['Sign in required']],
+		['Please login first!', member['Sign in required']],
+		['Comments must contain 1–100 characters.', dialogs['Comment length']],
+		['Select a comment to update!', dialogs['Select comment']],
+		['Provide data to update your comment!', dialogs['Comment data']],
+	]);
+	for (const resource of [enMember, krMember, ruMember]) {
+		messages.set(resource['Sign in required'], member['Sign in required']);
+	}
+	for (const resource of [enDialogs, krDialogs, ruDialogs]) {
+		for (const key of ['Comment length', 'Select comment', 'Comment data'] as const) {
+			messages.set(resource[key], dialogs[key]);
+		}
+	}
 	await Swal.fire({
 		icon: 'error',
-		title: msg,
+		title: messages.get(msg) ?? dialogs['Request error'],
 		showConfirmButton: false,
 		timer: duration,
 	});
 };
 
 export const sweetMixinErrorAlert = async (msg: string, duration: number = 3000) => {
+	const locale = i18n?.language;
+	const dialogs = confirmationDialogLabels(locale);
+	const member = locale === 'kr' ? krMember : locale === 'ru' ? ruMember : enMember;
+	const messages = new Map<string, string>([
+		['please login first!', member['Sign in required']],
+		['Please login first!', member['Sign in required']],
+		['Comments must contain 1–100 characters.', dialogs['Comment length']],
+		['Select a comment to update!', dialogs['Select comment']],
+		['Provide data to update your comment!', dialogs['Comment data']],
+	]);
+	for (const resource of [enMember, krMember, ruMember]) {
+		messages.set(resource['Sign in required'], member['Sign in required']);
+	}
+	for (const resource of [enDialogs, krDialogs, ruDialogs]) {
+		for (const key of ['Comment length', 'Select comment', 'Comment data'] as const) {
+			messages.set(resource[key], dialogs[key]);
+		}
+	}
 	await Swal.fire({
 		icon: 'error',
-		title: msg,
+		title: messages.get(msg) ?? dialogs['Request error'],
 		showConfirmButton: false,
 		timer: duration,
 	});
