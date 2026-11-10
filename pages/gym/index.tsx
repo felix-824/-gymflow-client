@@ -268,18 +268,19 @@ const GymCatalog: NextPage = () => {
 								</>
 							) : (
 								<Pagination
+									aria-label={t('pagination.label')}
 									count={pageCount}
 									page={inquiry.page}
 									shape="rounded"
 									onChange={(_, page) => navigate({ ...inquiry, page })}
-									getItemAriaLabel={(type, page) =>
+									getItemAriaLabel={(type, page, selected) =>
 										t(
 											type === 'page'
-												? 'pagination.goToPage'
+												? selected ? 'pagination.page' : 'pagination.goToPage'
 												: type === 'previous'
 												? 'pagination.previous'
 												: 'pagination.next',
-											{ page },
+											{ page, total: pageCount },
 										)
 									}
 								/>

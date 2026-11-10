@@ -442,7 +442,11 @@ async function domChecks() {
 		const page = fs.readFileSync(path.join(base, 'pages/mypage/index.tsx'), 'utf8');
 		assert.match(page, /category === 'gymAccess'\) return <TrainerGymAccess/);
 		assert.match(page, /category !== 'gymAccess'/);
-		assert(page.includes("['common', 'trainer-application', 'trainer-gym-access', 'gyms']"));
+		const namespaceCall = page.match(/serverSideTranslations\(locale,\s*\[([^\]]+)\]/);
+		assert(namespaceCall, 'My Page loads translation namespaces');
+		const namespaces = [...namespaceCall[1].matchAll(/'([^']+)'/g)].map(match => match[1]);
+		for (const namespace of ['common', 'trainer-application', 'trainer-gym-access', 'gyms'])
+			assert(namespaces.includes(namespace), 'My Page loads ' + namespace);
 		assert.match(
 			fs.readFileSync(path.join(base, 'libs/components/layout/LayoutBasic.tsx'), 'utf8'),
 			/trainerGymAccess.*trainer-gym-access-layout/,
@@ -472,7 +476,7 @@ async function domChecks() {
 		assert(button('Submit request').disabled);
 		pass('latest selected-Gym query blocks operational duplicates outside the current history page');
 		click(button('Cancel'));
-		click(document.querySelector('[aria-label="Go to next page"]'));
+		click(document.querySelector('[aria-label="' + i18n.getFixedT(router.locale, 'trainer-gym-access')('Access pages') + '"] button[aria-label="' + i18n.getFixedT(router.locale, 'gyms')('pagination.next') + '"]'));
 		await until(() => document.querySelectorAll('.gym-access-card').length === 1);
 		assert(document.querySelector('.status-pending'));
 		pass('history pagination preserves older operational records without collapsing history');

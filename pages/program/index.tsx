@@ -542,6 +542,7 @@ const ProgramList: NextPage = ({ initialInput, ...props }: any) => {
 								aria-label={t('Program results.Pagination')}
 							>
 								<Pagination
+									aria-label={t('Program results.Pagination')}
 									className={'discovery-pagination-desktop'}
 									page={currentPage}
 									count={totalPages}
@@ -549,6 +550,11 @@ const ProgramList: NextPage = ({ initialInput, ...props }: any) => {
 									shape={'circular'}
 									color={'primary'}
 									disabled={getProgramsLoading}
+									getItemAriaLabel={(type, value, selected) =>
+										type === 'page'
+											? t(selected ? 'Trainer discovery.Current page' : 'Trainer discovery.Go to page', { page: value })
+											: t(type === 'previous' ? 'Trainer discovery.Previous' : 'Trainer discovery.Next')
+									}
 								/>
 								<Box component={'div'} className={'discovery-pagination-mobile'}>
 									<Button

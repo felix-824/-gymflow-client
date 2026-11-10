@@ -513,6 +513,7 @@ function MyBookingsContent({ memberId }: { memberId: string }) {
 						{total > myBookingsLimit && (
 							<nav className="my-bookings-pagination" aria-label={t('MyBookings.Pagination')}>
 								<Pagination
+									aria-label={t('MyBookings.Pagination')}
 									count={lastReservationPage(total)}
 									page={Math.min(page, lastReservationPage(total))}
 									disabled={busy || Boolean(uncertain)}

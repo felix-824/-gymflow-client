@@ -117,6 +117,7 @@ const ProgramReviews = ({ programId }: { programId: string }) => {
 			{!error && total > reviewsLimit && (
 				<nav className="program-reviews-pagination" aria-label={t('Reviews.Pagination')}>
 					<Pagination
+						aria-label={t('Reviews.Pagination')}
 						page={Math.min(page, lastPage)}
 						count={lastPage}
 						disabled={busy}

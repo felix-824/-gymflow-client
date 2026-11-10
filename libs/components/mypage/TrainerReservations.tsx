@@ -377,6 +377,7 @@ function ReservationsContent({ memberId }: { memberId: string }) {
 					</p>
 					<nav aria-label={t('Trainer reservations.Pagination')}>
 						<Pagination
+							aria-label={t('Trainer reservations.Pagination')}
 							count={lastReservationPage(total, trainerReservationsLimit)}
 							page={Math.min(page, lastReservationPage(total, trainerReservationsLimit))}
 							disabled={busy || query.loading}

@@ -38,14 +38,17 @@ const SectionPagination = ({
 				</>
 			) : (
 				<Pagination
+					aria-label={label}
 					count={total}
 					page={page}
 					shape="rounded"
 					onChange={(_, next) => onChange(next)}
-					getItemAriaLabel={(type, number) =>
+					getItemAriaLabel={(type, number, selected) =>
 						t(
-							type === 'page' ? 'pagination.goToPage' : type === 'previous' ? 'pagination.previous' : 'pagination.next',
-							{ page: number },
+							type === 'page'
+								? selected ? 'pagination.page' : 'pagination.goToPage'
+								: type === 'previous' ? 'pagination.previous' : 'pagination.next',
+							{ page: number, total },
 						)
 					}
 				/>

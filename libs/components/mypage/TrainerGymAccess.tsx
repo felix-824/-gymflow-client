@@ -290,6 +290,14 @@ function RequestForm({
 										count={Math.ceil(total / 20)}
 										onChange={(_, next) => setPage(next)}
 										aria-label={t('Gym pages')}
+										getItemAriaLabel={(type, value, selected) =>
+											gymT(
+												type === 'page'
+													? selected ? 'pagination.page' : 'pagination.goToPage'
+													: type === 'previous' ? 'pagination.previous' : 'pagination.next',
+												{ page: value, total: Math.ceil(total / 20) },
+											)
+										}
 										size="small"
 									/>
 								)}
@@ -369,6 +377,7 @@ function RequestForm({
 
 function AccessContent({ ownerId, sessionIdentity }: { ownerId: string; sessionIdentity: string }) {
 	const { t } = useTranslation('trainer-gym-access');
+	const { t: gymT } = useTranslation('gyms');
 	const [page, setPage] = useState(1);
 	const [form, setForm] = useState<{ initial: Access | null } | null>(null);
 	const [success, setSuccess] = useState(false);
@@ -524,6 +533,14 @@ function AccessContent({ ownerId, sessionIdentity }: { ownerId: string; sessionI
 							}}
 							disabled={Boolean(form)}
 							aria-label={t('Access pages')}
+							getItemAriaLabel={(type, value, selected) =>
+								gymT(
+									type === 'page'
+										? selected ? 'pagination.page' : 'pagination.goToPage'
+										: type === 'previous' ? 'pagination.previous' : 'pagination.next',
+									{ page: value, total: Math.ceil(total / gymAccessLimit) },
+								)
+							}
 						/>
 					)}
 				</>
