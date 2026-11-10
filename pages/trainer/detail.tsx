@@ -242,19 +242,25 @@ const TrainerRead = ({ trainerId }: { trainerId: string | null }) => {
 						{programTotal > 0 ? (
 							<>
 								<Pagination
+									aria-label={t('Program results.Pagination')}
 									page={page}
 									count={Math.ceil(programTotal / searchFilter.limit)}
 									onChange={programPaginationChangeHandler}
 									shape="circular"
 									color="primary"
+									getItemAriaLabel={(type, value, selected) =>
+										type === 'page'
+											? t(selected ? 'Trainer discovery.Current page' : 'Trainer discovery.Go to page', { page: value })
+											: t(type === 'previous' ? 'Trainer discovery.Previous' : 'Trainer discovery.Next')
+									}
 								/>
-								<span>Total {programTotal} programs available</span>
+								<span>{t('Program results.Count', { total: programTotal })}</span>
 							</>
 						) : (
 							!programsLoading &&
 							!programsError && (
 								<div className="no-data">
-									<p>No programs found!</p>
+									<p>{t('Program results.Empty title')}</p>
 								</div>
 							)
 						)}
