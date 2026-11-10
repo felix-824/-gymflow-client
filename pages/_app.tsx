@@ -1,4 +1,5 @@
 import type { AppProps } from 'next/app';
+import Head from 'next/head';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import { CssBaseline } from '@mui/material';
 import React, { useEffect, useState } from 'react';
@@ -12,11 +13,15 @@ import { documentLanguage } from '../libs/document-language';
 import enGyms from '../public/locales/en/gyms.json';
 import krGyms from '../public/locales/kr/gyms.json';
 import ruGyms from '../public/locales/ru/gyms.json';
+import enAbout from '../public/locales/en/about.json';
+import krAbout from '../public/locales/kr/about.json';
+import ruAbout from '../public/locales/ru/about.json';
 import '../scss/app.scss';
 import '../scss/pc/main.scss';
 import '../scss/mobile/main.scss';
 
 const App = ({ Component, pageProps, router }: AppProps) => {
+	const description = router.locale === 'kr' ? krAbout.Intro : router.locale === 'ru' ? ruAbout.Intro : enAbout.Intro;
 	// Shared navigation needs the feature namespace on every route, including SSR.
 	const { i18n } = useTranslation('common');
 	if (typeof i18n.hasResourceBundle === 'function' && typeof i18n.addResourceBundle === 'function') {
@@ -46,6 +51,9 @@ const App = ({ Component, pageProps, router }: AppProps) => {
 
 	return (
 		<ApolloProvider client={client}>
+			<Head>
+				<meta name="description" content={description} key="description" />
+			</Head>
 			<ThemeProvider theme={theme}>
 				<CssBaseline />
 				<LogoutTransition>
