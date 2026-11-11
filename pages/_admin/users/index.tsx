@@ -10,7 +10,7 @@ import { MemberPanelList } from '../../../libs/components/admin/users/MemberList
 import { MembersInquiry } from '../../../libs/types/member/member.input';
 import { Member, Members } from '../../../libs/types/member/member';
 import { MemberStatus, MemberType } from '../../../libs/enums/member.enum';
-import { sweetErrorHandling } from '../../../libs/sweetAlert';
+import { confirmationDialogLabels, sweetErrorHandling } from '../../../libs/sweetAlert';
 import { MemberUpdate } from '../../../libs/types/member/member.update';
 import { useMutation, useQuery } from '@apollo/client';
 import { GET_ALL_MEMBERS_BY_ADMIN } from '../../../apollo/admin/query';
@@ -18,7 +18,10 @@ import { UPDATE_MEMBER_BY_ADMIN } from '../../../apollo/admin/mutation';
 import { adminUsersLabels } from '../../../libs/admin-users-labels';
 
 const AdminUsers: NextPage<{ initialInquiry?: MembersInquiry }> = ({ initialInquiry }) => {
-	const labels = adminUsersLabels(useRouter().locale);
+	const router = useRouter();
+	const feedbackLocale = useRef(router.locale);
+	feedbackLocale.current = router.locale;
+	const labels = adminUsersLabels(router.locale);
 	const [anchorEl, setAnchorEl] = useState<Record<string, HTMLElement>>({});
 	const [membersInquiry, setMembersInquiry] = useState<MembersInquiry>(
 		initialInquiry ?? { page: 1, limit: 10, sort: 'createdAt', search: {} },
@@ -99,7 +102,7 @@ const AdminUsers: NextPage<{ initialInquiry?: MembersInquiry }> = ({ initialInqu
 			menuIconCloseHandler();
 			await getAllMembersRefetch({ input: membersInquiry });
 		} catch (err: any) {
-			await sweetErrorHandling(err);
+			await sweetErrorHandling({ message: confirmationDialogLabels(feedbackLocale.current)['Request error'] });
 		} finally {
 			writing.current = false;
 		}

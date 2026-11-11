@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import { adminProgramsLabels } from '../../../libs/admin-programs-labels';
 import type { NextPage } from 'next';
@@ -20,6 +20,8 @@ import { T } from '../../../libs/types/common';
 
 const AdminPrograms: NextPage = ({ initialInquiry, ...props }: any) => {
 	const router = useRouter();
+	const feedbackLocale = useRef(router.locale);
+	feedbackLocale.current = router.locale;
 	const labels = adminProgramsLabels(router.locale);
 	const [anchorEl, setAnchorEl] = useState<[] | HTMLElement[]>([]);
 	const [programsInquiry, setProgramsInquiry] = useState<AllProgramsInquiry>(initialInquiry);
@@ -101,7 +103,7 @@ const AdminPrograms: NextPage = ({ initialInquiry, ...props }: any) => {
 			menuIconCloseHandler();
 		} catch (err: any) {
 			void getAllProgramsByAdminRefetch({ input: programsInquiry });
-			sweetErrorHandling(err).then();
+			sweetErrorHandling({ message: confirmationDialogLabels(feedbackLocale.current)['Request error'] }).then();
 		}
 	};
 
@@ -143,7 +145,7 @@ const AdminPrograms: NextPage = ({ initialInquiry, ...props }: any) => {
 		} catch (err: any) {
 			menuIconCloseHandler();
 			void getAllProgramsByAdminRefetch({ input: programsInquiry });
-			sweetErrorHandling(err).then();
+			sweetErrorHandling({ message: confirmationDialogLabels(feedbackLocale.current)['Request error'] }).then();
 		}
 	};
 
