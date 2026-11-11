@@ -223,7 +223,8 @@ module.exports = async function runFormChecks(loadTs, forms, options = {}) {
 		assert.deepEqual(state.uploads[0].map, { '0': ['variables.files.0'] });
 		assert.equal(state.uploads[0].operations.variables.target, 'program');
 		assert.equal(document.querySelectorAll('img').length, 1);
-		assert.ok(document.querySelector('[role=alert]').textContent.includes('Upload rejected'));
+		assert.equal(document.querySelector('[role=alert]').textContent, resources.en.common['Trainer program form']['Upload failed']);
+		assert(!document.querySelector('[role=alert]').textContent.includes('Upload rejected'));
 		pass('GraphQL upload failure retains existing images and uses a dynamic map');
 
 		state.failMutation = true;
@@ -1027,6 +1028,130 @@ module.exports = async function runFormChecks(loadTs, forms, options = {}) {
 		await settleGyms();
 		assert(state.queries.every(query => query.query !== 'GET_GYMS'));
 		pass('TG-C2 stale-access rejection is localized and preserves draft; focus refetch uses owner contract only');
+
+		// E6: drive the real shared editor with owned mocks; switching language never remounts the form.
+		const authored = {
+			programName: 'Artur의 тренировка & strength',
+			programDesc: '직접 작성한 описание & coaching details.',
+			programAddress: '서울 Studio, улица 12',
+		};
+		const localizationProgram = {
+			...program, programRevision: 12,
+			programImages: ['uploads/program/first.png', 'uploads/program/second.webp'],
+		};
+		const draftSnapshot = () => ({
+			fields: Object.fromEntries(['program-name', 'program-description', 'program-address', 'program-category',
+				'program-location', 'programPrice', 'programDuration', 'programCapacity'].map(id => [id, document.getElementById(id).value])),
+			images: [...document.querySelectorAll('.editor-photo img')].map(image => image.getAttribute('src')),
+			primary: [...document.querySelectorAll('.editor-photo small')].map(label => label.parentElement.parentElement.querySelector('img').getAttribute('src')),
+		});
+		const requestCounts = () => [state.queries.length, state.uploads.length, state.mutations.length, state.authEvents.length];
+		const localizedError = async (key, diagnostics = []) => {
+			const mountedForm = document.querySelector('form');
+			const requests = requestCounts();
+			const draft = draftSnapshot();
+			for (const locale of ['en', 'kr', 'ru']) {
+				await act(async () => {
+					await i18n.changeLanguage(locale);
+					root.render(React.createElement(Component, { key: 'e6-' + (router.query.programId ? 'edit' : 'add') }));
+				});
+				assert.equal(document.querySelector('form'), mountedForm, 'locale switching must preserve the mounted form');
+				assert.equal(document.querySelector('.editor-error').textContent, resources[locale].common['Trainer program form'][key]);
+				for (const diagnostic of diagnostics) assert(!document.body.textContent.includes(diagnostic), locale + ': private diagnostic excluded');
+				assert.deepEqual(draftSnapshot(), draft, locale + ': authored fields and image order unchanged');
+				assert.deepEqual(requestCounts(), requests, locale + ': localization dispatches no request');
+			}
+		};
+		for (const mode of ['add', 'edit']) {
+			Object.assign(state, {
+				program: { ...localizationProgram }, gyms: [], failGyms: false, read: null, reservationRead: null,
+				failReservations: false, failLookup: false, failMutation: false, unknownMutation: false, persistMutations: false,
+				policyError: '', waitMutation: null, uploadResult: null, uploadError: false,
+				feedbackError: false, navigationError: false, createError: null, createMalformed: false,
+			});
+			window.sessionStorage.clear();
+			router.query = mode === 'edit' ? { programId: localizationProgram._id } : {};
+			await act(async () => { await i18n.changeLanguage('en'); });
+			await renderGymEditor('e6-' + mode);
+			for (const [id, value] of Object.entries({
+				'program-name': authored.programName, 'program-description': authored.programDesc, 'program-address': authored.programAddress,
+			})) await act(async () => Simulate.change(document.getElementById(id), { target: { value } }));
+			if (mode === 'add') await chooseFile('retained.png', 'image/png', 2);
+			const originalDraft = draftSnapshot();
+			const writes = state.mutations.length, navigation = state.navigation.length, feedback = state.success.length;
+			for (const diagnostic of ['Upload rejected', 'Axios private network diagnostic', 'constructor']) {
+				state.uploadResult = async () => {
+					if (diagnostic === 'Upload rejected') return { data: { errors: [{ message: diagnostic }] } };
+					throw new Error(diagnostic);
+				};
+				const uploads = state.uploads.length;
+				await chooseFile();
+				assert.equal(state.uploads.length, uploads + 1);
+				await localizedError('Upload failed', [diagnostic]);
+				assert.deepEqual(draftSnapshot(), originalDraft);
+				assert.equal(document.querySelector('input[type=file]').value, '');
+				assert.equal(document.querySelector('[role=status]'), null, 'uploading status clears');
+				pass('E6 ' + mode + ': ' + diagnostic + ' uses EN/KR/RU upload fallback; same mounted KR→RU error retains draft/images without replay');
+			}
+			for (const [message, key] of [
+				['Cannot upload more than 5 images.', 'Image maximum'],
+				['Only JPEG, PNG and WebP images are allowed.', 'Image format'],
+				['Image format does not match its filename or MIME type.', 'Image format'],
+				['Image exceeds the 5 MiB limit.', 'Image size'],
+				['Animated images are not allowed.', 'Image animation'],
+				['Image upload is busy. Please try again.', 'Upload failed'],
+			]) {
+				state.uploadResult = async () => ({ data: { errors: [{ message }] } });
+				await chooseFile();
+				await localizedError(key);
+				assert.deepEqual(draftSnapshot(), originalDraft);
+			}
+			assert.equal(state.mutations.length, writes);
+			assert.equal(state.navigation.length, navigation);
+			assert.equal(state.success.length, feedback);
+			pass('E6 ' + mode + ': recognized upload validation keeps specific EN/KR/RU translations and never saves or navigates');
+
+			if (mode === 'edit') {
+				state.policyError = 'Private backend validation diagnostic';
+				await submitGymEditor();
+				assert.equal(state.mutations.length, writes + 1);
+				assert.deepEqual(state.mutations.at(-1), {
+					name: 'UPDATE_PROGRAM',
+					variables: { input: { ...forms.programUpdatePayload({ ...localizationProgram, ...authored }, localizationProgram),
+						_id: localizationProgram._id, expectedRevision: 12 } },
+					context: { handleErrorLocally: true },
+				});
+				assert.equal(document.activeElement, document.querySelector('.editor-error'));
+				assert.equal(document.querySelector('button[type=submit]').disabled, false);
+				await localizedError('Save failed', [state.policyError]);
+				assert.deepEqual(draftSnapshot(), originalDraft);
+				assert.equal(state.navigation.length, navigation);
+				assert.equal(state.success.length, feedback);
+				pass('E6 unknown rejected update: one unchanged payload, EN/KR/RU safe fallback, accessible focus and same mounted KR→RU without requests');
+				for (const [message, key] of [
+					['Program name must contain 3–100 characters.', 'Invalid name'],
+					['Program type cannot be changed while upcoming reservations exist.', 'Type locked'],
+					['Program duration cannot be changed while upcoming reservations exist.', 'Duration locked'],
+					['Program capacity cannot be reduced below occupied session seats.', 'Capacity locked'],
+				]) {
+					state.policyError = message;
+					const attempts = state.mutations.length;
+					await submitGymEditor();
+					assert.equal(state.mutations.length, attempts + 1);
+					await localizedError(key);
+				}
+				state.policyError = '';
+				pass('E6 known update validation/reservation policies retain their specific EN/KR/RU messages');
+			}
+			const invalidWrites = state.mutations.length;
+			await act(async () => Simulate.change(document.getElementById('program-name'), { target: { value: 'ab' } }));
+			await submitGymEditor();
+			assert.equal(document.activeElement, document.querySelector('.editor-error'));
+			await localizedError('Invalid name');
+			assert.equal(state.mutations.length, invalidWrites);
+			pass('E6 ' + mode + ': incomplete client validation remains specific and accessible with zero mutations in EN/KR/RU');
+		}
+		await act(async () => { await i18n.changeLanguage('en'); });
 
 		const passthrough = ({ children }) => React.createElement('div', null, children);
 		const action = ({ children, onClick, disabled }) => React.createElement('button', { onClick, disabled }, children);

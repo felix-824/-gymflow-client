@@ -443,7 +443,15 @@ const AddProgram = () => {
 		} catch (err: any) {
 			if (!isCurrent()) return;
 			if (isAuthenticationError(err)) invalidateSession();
-			setFormError(err.message ?? 'Image upload failed.');
+			const knownUploadMessages = [
+				'Cannot upload more than 5 images.',
+				'Only JPEG, PNG and WebP images are allowed.',
+				'Image format does not match its filename or MIME type.',
+				'Image exceeds the 5 MiB limit.',
+				'Animated images are not allowed.',
+				'Image upload is busy. Please try again.',
+			];
+			setFormError(knownUploadMessages.includes(err?.message) ? err.message : 'Image upload failed.');
 		} finally {
 			if (uploadTask.current === task) {
 				uploadTask.current = null;
@@ -507,7 +515,9 @@ const AddProgram = () => {
 					const kind = programUpdateError(err);
 					if (kind !== 'rejected') setWriteBlocked(true);
 					const messages = { stale: 'Conflict', contention: 'Contention', unavailable: 'Unavailable', unknown: 'Uncertain update' };
-					setFormError(kind === 'rejected' ? err.graphQLErrors?.some((item: any) => item.message === 'Program owner is not authorized to use this Gym') ? 'Gym access' : err.message ?? 'Could not save this program.' : kind === 'venue' ? 'Venue conflict' : messages[kind]);
+					const rejectedMessage = err?.message === 'Invalid Gym' || Object.prototype.hasOwnProperty.call(messageKeys, err?.message)
+						? err.message : 'Could not save this program.';
+					setFormError(kind === 'rejected' ? err.graphQLErrors?.some((item: any) => item.message === 'Program owner is not authorized to use this Gym') ? 'Gym access' : rejectedMessage : kind === 'venue' ? 'Venue conflict' : messages[kind]);
 					setValidationAttempt((attempt) => attempt + 1);
 				}
 			} else setFormError(err.message ?? 'Could not save this program.');
