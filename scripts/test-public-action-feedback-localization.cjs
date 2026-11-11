@@ -7,8 +7,9 @@ const { execFileSync } = require('node:child_process');
 const ts = require('typescript');
 const base = path.resolve(__dirname, '..');
 const regressionBaseline = 'eacf83c315d31e50861b083637f94f813cc0c3fc';
+const successBaseline = '6846cdc311247a9745adb70f8f7a2123916edd8e';
 const read = file => fs.readFileSync(path.join(base, file), 'utf8');
-const baseline = file => execFileSync('git', ['show', regressionBaseline + ':' + file], { cwd: base, encoding: 'utf8' });
+const baseline = (file, revision = regressionBaseline) => execFileSync('git', ['show', revision + ':' + file], { cwd: base, encoding: 'utf8' });
 const copy = (locale, ns) => JSON.parse(read('public/locales/' + locale + '/' + ns + '.json'));
 let checks = 0;
 const pass = label => { checks++; console.log('PASS ' + label); };
@@ -55,21 +56,24 @@ function sourceProtection() {
 		const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
 		return source.statements.map(node => ({ node, text: node.getText(source).replace(/\r\n/g, '\n') }));
 	};
-	const old = statements(baseline(file));
+	const old = statements(baseline(file, successBaseline));
 	const current = statements(read(file));
-	const changed = new Set(['sweetErrorAlert', 'sweetMixinErrorAlert']);
+	const changed = new Set(['sweetTopSmallSuccessAlert', 'sweetMixinSuccessAlert']);
 	const protectedStatement = ({ node }) => !(ts.isVariableStatement(node) &&
 		node.declarationList.declarations.some(declaration => changed.has(declaration.name.getText())));
-	const memberImport = ({ node }) => ts.isImportDeclaration(node) && /^\.\.\/public\/locales\/(en|kr|ru)\/member\.json$/.test(node.moduleSpecifier.text);
-	assert.deepEqual(current.filter(item => protectedStatement(item) && !memberImport(item)).map(item => item.text),
+	assert.deepEqual(current.filter(protectedStatement).map(item => item.text),
 		old.filter(protectedStatement).map(item => item.text));
-	assert.equal(current.filter(memberImport).length, 3);
-	pass('only the two error helpers and existing-member resource imports change; success, confirmation and sweetErrorHandling source unchanged');
-	const keys = ['Request error', 'Comment length', 'Select comment', 'Comment data'];
+	pass('only two success helpers change; committed 2E-4A error helpers, imports, confirmation and all other helper source unchanged');
+	const keys = ['Action success', 'Comment posted', 'Comment updated', 'Comment deleted'];
+	const expected = {
+		en: ['Success!', 'Comment posted.', 'Comment updated.', 'Comment deleted.'],
+		kr: ['완료되었습니다!', '댓글이 등록되었습니다.', '댓글이 수정되었습니다.', '댓글이 삭제되었습니다.'],
+		ru: ['Готово!', 'Комментарий опубликован.', 'Комментарий изменён.', 'Комментарий удалён.'],
+	};
 	let englishKeys;
 	for (const locale of ['en', 'kr', 'ru']) {
 		const file = 'public/locales/' + locale + '/dialogs.json';
-		const previous = JSON.parse(baseline(file)), now = copy(locale, 'dialogs');
+		const previous = JSON.parse(baseline(file, successBaseline)), now = copy(locale, 'dialogs');
 		assert.deepEqual(Object.keys(now).sort(), [...Object.keys(previous), ...keys].sort());
 		for (const key of Object.keys(previous)) assert.equal(now[key], previous[key]);
 		if (!englishKeys) englishKeys = Object.keys(now).sort();
@@ -79,8 +83,9 @@ function sourceProtection() {
 			const parameters = text => [...text.matchAll(/{{\s*([^{}]+?)\s*}}/g)].map(match => match[1]).sort();
 			assert.deepEqual(parameters(value), parameters(copy('en', 'dialogs')[key]));
 		}
-		for (const key of ['Action success', 'Comment posted', 'Comment updated', 'Comment deleted']) assert(!Object.hasOwn(now, key));
-		pass(locale + ': dialogs parse, key/interpolation parity, four additions only, previous values intact and no 2E-4B keys');
+		assert.deepEqual(keys.map(key => now[key]), expected[locale]);
+		for (const key of keys) assert(!now[key].includes('{{'));
+		pass(locale + ': dialogs parse, key/interpolation parity, exactly four approved success additions and all seven previous values intact');
 	}
 }
 
@@ -139,14 +144,14 @@ async function helperChecks(bridge, i18n) {
 			assert.deepEqual(owned.calls.at(-1), previous.owned.calls.at(-1));
 		}
 		pass(locale + ': modern localized member/article error feedback remains unchanged');
-		for (const name of ['sweetTopSuccessAlert', 'sweetMixinSuccessAlert', 'sweetTopSmallSuccessAlert']) {
+		for (const name of ['sweetTopSuccessAlert']) {
 			for (const text of ['success', 'Success!', 'Successfully deleted!', member.Followed]) {
 				await helpers[name](text, 801); await previous.helpers[name](text, 801);
 				assert.deepEqual(owned.calls.at(-1), previous.owned.calls.at(-1));
 				assert.deepEqual(owned.mixins, previous.owned.mixins);
 			}
 		}
-		pass(locale + ': 2E-4B success literals and existing translated success copy pass through unchanged');
+		pass(locale + ': unused top success helper remains unchanged for all existing inputs');
 		for (const confirmed of [true, false]) {
 			owned.next = previous.owned.next = async () => ({ isConfirmed: confirmed, isDismissed: !confirmed });
 			const body = 'Keep this confirmation body: <b>Example</b> & {{title}}';
@@ -188,6 +193,105 @@ async function helperChecks(bridge, i18n) {
 		owned.next = null;
 		pass(name + ': waits for the same single transport Promise and propagates its rejection');
 	}
+}
+
+async function successChecks(bridge, i18n) {
+	const current = helperFixture(bridge), previous = helperFixture(bridge, true);
+	const small = 'sweetTopSmallSuccessAlert', mixin = 'sweetMixinSuccessAlert';
+	const mappings = [
+		[small, 'success', 'Action success'],
+		[small, 'Success!', 'Action success'],
+		[mixin, 'Successfully commented!', 'Comment posted'],
+		[mixin, 'Successfully updated!', 'Comment updated'],
+		[mixin, 'Successfully deleted!', 'Comment deleted'],
+	];
+	const show = async (name, input, expected, duration) => {
+		const calls = current.owned.calls.length, mixins = current.owned.mixins.length;
+		assert.equal(await current.helpers[name](input, duration), undefined);
+		assert.equal(await previous.helpers[name](input, duration), undefined);
+		assert.equal(current.owned.calls.length, calls + 1, 'Exactly one success alert');
+		assert.equal(current.owned.mixins.length, mixins + (name === small ? 1 : 0));
+		assert.deepEqual(current.owned.calls.at(-1), { ...previous.owned.calls.at(-1), title: expected });
+		if (name === small) assert.deepEqual(current.owned.mixins.at(-1), previous.owned.mixins.at(-1));
+	};
+	for (const locale of ['en', 'kr', 'ru']) {
+		await i18n.changeLanguage(locale);
+		const dialogs = copy(locale, 'dialogs'), common = copy(locale, 'common'), member = copy(locale, 'member');
+		for (const [name, input, key] of mappings) {
+			for (const duration of [undefined, 0, 1, 800, 4500]) await show(name, input, dialogs[key], duration);
+			pass(locale + ' / ' + input + ': exact localized success, one alert and unchanged default/custom options');
+		}
+		assert.equal(new Set(mappings.filter(([name]) => name === mixin).map(([, , key]) => dialogs[key])).size, 3);
+		const specialized = [
+			member.Followed, member.Unfollowed,
+			common['Trainer discovery'].Followed, common['Trainer discovery'].Unfollowed,
+			common.Reviews.Success, common['Write article'].Published, common['Edit article'].Saved,
+			copy(locale, 'trainer-gym-access').Success,
+			common['Trainer program form'].Created, common['Trainer program form'].Updated,
+		];
+		for (const text of specialized) {
+			assert.equal(typeof text, 'string');
+			for (const name of [small, mixin]) await show(name, text, text, 701);
+		}
+		pass(locale + ': specialized follow/unfollow, review, article, Gym Access and Program-form copy preserved verbatim');
+		const unmatched = [
+			'An arbitrary success message', 'Success', 'SUCCESS', 'success!', ' success', 'Success! ',
+			'Successfully commented! suffix', 'Successfully updated', 'Successfully deleted! ',
+			'<b>Success!</b>', '<img src=x onerror="fixture()">', '__proto__', 'constructor', 'toString', '',
+		];
+		for (const name of [small, mixin]) {
+			for (const text of unmatched) await show(name, text, text);
+			// Each helper recognizes only its own authorized literals.
+			for (const [other, text] of mappings) if (other !== name) await show(name, text, text);
+		}
+		pass(locale + ': arbitrary/near-match/HTML/prototype-like inputs and other-helper literals remain unchanged');
+	}
+	for (const locale of [undefined, 'unsupported']) {
+		i18n.language = locale;
+		for (const [name, input, key] of mappings) await show(name, input, copy('en', 'dialogs')[key]);
+		pass(String(locale) + ': all five recognized success inputs fall back to EN');
+	}
+	bridge.i18n = undefined;
+	for (const [name, input, key] of mappings) await show(name, input, copy('en', 'dialogs')[key]);
+	bridge.i18n = i18n;
+	pass('missing i18n instance: every recognized success falls back to EN');
+	for (const locale of ['en', 'kr', 'ru', 'en']) {
+		await i18n.changeLanguage(locale);
+		for (const [name, input, key] of mappings) await show(name, input, copy(locale, 'dialogs')[key]);
+	}
+	pass('success EN → KR → RU → EN uses current language on each invocation without reloading helpers');
+	let release, completed = false;
+	current.owned.next = () => new Promise(resolve => { release = resolve; });
+	const before = current.owned.calls.length;
+	const pending = current.helpers[mixin]('Successfully updated!', 1901).then(value => { completed = true; return value; });
+	await Promise.resolve(); assert(!completed); assert.equal(current.owned.calls.length, before + 1);
+	release({ isConfirmed: true }); assert.equal(await pending, undefined);
+	const rejection = new Error('Success fixture transport rejection');
+	current.owned.next = async () => { throw rejection; };
+	await assert.rejects(current.helpers[mixin]('Successfully updated!'), error => error === rejection);
+	current.owned.next = null;
+	pass('Mixin success awaits its single Swal.fire Promise and propagates the same rejection');
+	const originalWindow = global.window;
+	try {
+		// Compare the existing detached toast completion/reload contract against the baseline.
+		for (const forward of [undefined, false, true]) {
+			for (const fixture of [previous, current]) {
+				let reloads = 0, finish;
+				global.window = { location: { reload: () => { reloads++; } } };
+				fixture.owned.next = () => new Promise(resolve => { finish = resolve; });
+				const count = fixture.owned.calls.length, configs = fixture.owned.mixins.length;
+				assert.equal(await fixture.helpers[small]('success', 913, forward), undefined);
+				assert.equal(fixture.owned.calls.length, count + 1);
+				assert.equal(fixture.owned.mixins.length, configs + 1);
+				assert.equal(reloads, 0, 'Wrapper completes before toast dismissal without reloading');
+				finish({ isDismissed: true });
+				await Promise.resolve();
+				assert.equal(reloads, forward === true ? 1 : 0);
+				fixture.owned.next = null;
+			}
+		}
+	} finally { global.window = originalWindow; }
+	pass('small toast keeps detached completion timing and default/false/true reload callback behavior');
 }
 
 async function graphqlChecks(bridge, i18n) {
@@ -255,10 +359,11 @@ async function main() {
 			resources: Object.fromEntries(['en', 'kr', 'ru'].map(locale => [locale, { dialogs: copy(locale, 'dialogs'), member: copy(locale, 'member') }])) });
 		const bridge = { i18n };
 		await helperChecks(bridge, i18n);
+		await successChecks(bridge, i18n);
 		await graphqlChecks(bridge, i18n);
 		assert.equal(liveRequests, 0);
 		pass('no live API, live mutation or database request; only owned helper and Apollo transports');
-		console.log(checks + ' public action error localization groups passed.');
+		console.log(checks + ' public action feedback localization groups passed.');
 	} finally { global.fetch = originalFetch; }
 }
 

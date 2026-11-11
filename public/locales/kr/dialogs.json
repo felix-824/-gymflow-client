@@ -5,5 +5,9 @@
 	"Request error": "요청 결과를 확인하지 못했습니다. 다시 시도하기 전에 현재 상태를 확인해 주세요.",
 	"Comment length": "댓글은 1~100자로 입력해 주세요.",
 	"Select comment": "수정할 댓글을 선택해 주세요.",
-	"Comment data": "댓글을 수정하려면 내용을 입력해 주세요."
+	"Comment data": "댓글을 수정하려면 내용을 입력해 주세요.",
+	"Action success": "완료되었습니다!",
+	"Comment posted": "댓글이 등록되었습니다.",
+	"Comment updated": "댓글이 수정되었습니다.",
+	"Comment deleted": "댓글이 삭제되었습니다."
 }

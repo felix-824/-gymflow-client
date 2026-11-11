@@ -137,9 +137,15 @@ export const sweetMixinErrorAlert = async (msg: string, duration: number = 3000)
 };
 
 export const sweetMixinSuccessAlert = async (msg: string, duration: number = 2000) => {
+	const dialogs = confirmationDialogLabels(i18n?.language);
+	const messages = new Map<string, string>([
+		['Successfully commented!', dialogs['Comment posted']],
+		['Successfully updated!', dialogs['Comment updated']],
+		['Successfully deleted!', dialogs['Comment deleted']],
+	]);
 	await Swal.fire({
 		icon: 'success',
-		title: msg,
+		title: messages.get(msg) ?? msg,
 		showConfirmButton: false,
 		timer: duration,
 	});
@@ -163,6 +169,7 @@ export const sweetTopSmallSuccessAlert = async (
 	duration: number = 2000,
 	enable_forward: boolean = false,
 ) => {
+	const dialogs = confirmationDialogLabels(i18n?.language);
 	const Toast = Swal.mixin({
 		toast: true,
 		position: 'top-end',
@@ -173,7 +180,7 @@ export const sweetTopSmallSuccessAlert = async (
 
 	Toast.fire({
 		icon: 'success',
-		title: msg,
+		title: msg === 'success' || msg === 'Success!' ? dialogs['Action success'] : msg,
 	}).then((data) => {
 		if (enable_forward) {
 			window.location.reload();
