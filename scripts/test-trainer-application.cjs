@@ -189,7 +189,7 @@ async function translationLoadingChecks() {
 
 async function domChecks() {
 	const previousGlobals = Object.fromEntries(
-		['window', 'document', 'HTMLElement', 'DocumentFragment', 'navigator'].map((name) => [
+		['window', 'document', 'HTMLElement', 'DocumentFragment', 'navigator', 'fetch'].map((name) => [
 			name,
 			Object.getOwnPropertyDescriptor(global, name),
 		]),
@@ -203,10 +203,12 @@ async function domChecks() {
 		DocumentFragment: dom.window.DocumentFragment,
 	});
 	Object.defineProperty(global, 'navigator', { value: dom.window.navigator, configurable: true });
+	let liveRequests = 0;
+	global.fetch = async () => { liveRequests++; throw new Error('Live HTTP forbidden in Trainer Application UI checks'); };
 	const React = require('react');
 	const { createRoot } = require('react-dom/client');
 	const { flushSync } = require('react-dom');
-	const { ApolloClient, ApolloLink, ApolloProvider, InMemoryCache, Observable } = require('@apollo/client');
+	const { ApolloClient, ApolloError, ApolloLink, ApolloProvider, InMemoryCache, Observable } = require('@apollo/client');
 	const store = loadTs(path.join(__dirname, '../apollo/store.ts'));
 	const user = {
 		...store.emptyUser,
@@ -257,7 +259,7 @@ async function domChecks() {
 			),
 		]),
 	);
-	await i18n.init({ resources, lng: 'en', defaultNS: 'common', initImmediate: false });
+	await i18n.init({ resources, lng: 'en', fallbackLng: 'en', defaultNS: 'common', initImmediate: false });
 	for (const [key, expected] of Object.entries({
 		'Status title': 'Trainer Application',
 		'Status PENDING': 'PENDING',
@@ -380,9 +382,15 @@ async function domChecks() {
 							variables: operation.variables,
 							context: operation.getContext(),
 						});
+						const fail = (failure) => {
+							if (failure === true || failure instanceof Error)
+								observer.error(failure === true ? new Error('PRIVATE_E5_CONNECTION') : failure);
+							else observer.next({ errors: Array.isArray(failure) ? failure : [{ message: failure }] });
+							observer.complete();
+						};
 						const respond = () => {
 							if (operation.operationName === 'GetMyTrainerApplication') {
-								if (queryFailure) observer.error(new Error('Connection unavailable'));
+								if (queryFailure) fail(queryFailure);
 								else {
 									observer.next({ data: { getMyTrainerApplication: latest } });
 									observer.complete();
@@ -392,7 +400,7 @@ async function domChecks() {
 									latest = { ...receipt(), ...operation.variables.input, _id: 'd'.repeat(24) };
 									observer.error(new Error('Response lost after write'));
 									return;
-								} else if (mutationFailure) observer.next({ errors: [{ message: mutationFailure }] });
+								} else if (mutationFailure) fail(mutationFailure);
 								else {
 									latest = {
 										...receipt(),
@@ -436,7 +444,7 @@ async function domChecks() {
 		input('fullName', ' Alex Trainer ');
 		input('experienceSummary', ' Experience ');
 		input('bio', ' Philosophy ');
-		clickCategory('Yoga');
+		clickCategory(i18n.getFixedT(locale, 'common')('YOGA'));
 	};
 	try {
 		reset();
@@ -761,7 +769,7 @@ async function domChecks() {
 		mutationFailure = 'A pending or approved trainer application already exists';
 		submit();
 		await until(() => document.querySelector('#application-error'));
-		assert.equal(document.querySelector('#application-error').textContent, mutationFailure);
+		assert.equal(document.querySelector('#application-error').textContent, resources.en['trainer-application']['Submission error']);
 		assert.equal(document.querySelector('button[type="submit"]').disabled, true);
 		submit();
 		assert.equal(writes().length, 1);
@@ -774,7 +782,7 @@ async function domChecks() {
 		await until(() => document.body.textContent.includes('Your application is under review'));
 		assert.equal(writes().length, 1);
 		pass(
-			'query errors fail closed with read-only Retry; backend submit error stays readable and duplicate recovery reads existing state without replay',
+			'query errors fail closed with read-only Retry; submit error uses safe localized copy and duplicate recovery reads existing state without replay',
 		);
 		reset();
 		render();
@@ -846,11 +854,121 @@ async function domChecks() {
 						resources[locale]['trainer-application']['Back to profile'],
 					);
 				}
+				for (const value of [latest.fullName, latest.experienceSummary, latest.bio])
+					assert(document.querySelector('dl').textContent.includes(value));
+				if (status === 'REJECTED')
+					assert.equal(document.querySelector('.application-review-feedback p').textContent, latest.rejectionReason);
 			}
 		}
 		pass(
 			'EN/KR/RU state titles, copy, breadcrumb and PENDING note/action render without key fallbacks; approved form/photo stay unchanged',
 		);
+		const failures = [
+			['network', new Error('PRIVATE_E5_NETWORK'), 'Connection error'],
+			['GraphQL', 'PRIVATE_E5_GRAPHQL', 'Query error'],
+			['backend validation', [{ message: 'PRIVATE_E5_BAD_REQUEST', extensions: { originalError: {
+				message: ['PRIVATE_E5_VALIDATION_NAME', 'PRIVATE_E5_VALIDATION_BIO'],
+			} } }], 'Query error'],
+			['ordinary error', new ApolloError({ errorMessage: 'PRIVATE_E5_PLAIN_ERROR' }), 'Query error'],
+			['HTML diagnostic', '<img src=x onerror="PRIVATE_E5_HTML()">', 'Query error'],
+			['prototype diagnostic', '__proto__', 'Query error'],
+			['constructor diagnostic', 'constructor', 'Query error'],
+			['duplicate application', 'A pending or approved trainer application already exists', 'Query error'],
+		];
+		for (locale of ['en', 'kr', 'ru', undefined, 'unsupported']) {
+			const labels = (resources[locale] ?? resources.en)['trainer-application'];
+			reset();
+			holdQuery = true;
+			render();
+			await until(() => releaseQuery);
+			assert.equal(document.querySelector('.application-notice').textContent, labels.Loading);
+			releaseQuery();
+			await until(() => document.querySelector('form'));
+			input('fullName', 'ab');
+			submit();
+			for (const [fieldName, key] of Object.entries({ fullName: 'Full name error', categories: 'Specialties error',
+				experienceSummary: 'Experience error', bio: 'Bio error' }))
+				assert.equal(document.getElementById('application-' + fieldName + '-error').textContent, labels[key]);
+			assert.equal(document.activeElement, field('fullName'));
+			assert.equal(writes().length, 0);
+			fill();
+			holdMutation = true;
+			mutationFailure = 'PRIVATE_E5_SUBMIT';
+			submit();
+			await until(() => releaseMutation);
+			assert.equal(document.querySelector('button[type="submit"]').textContent, labels.Submitting);
+			assert.equal(document.querySelector('form').getAttribute('aria-busy'), 'true');
+			releaseMutation();
+			await until(() => document.querySelector('#application-error'));
+			assert.equal(document.querySelector('#application-error').textContent, labels['Submission error']);
+			pass(String(locale) + ': loading, all four validation messages/focus and submitting copy; EN fallback when needed');
+			for (const [kind, failure, readKey] of failures) {
+				for (const refresh of [false, true]) {
+					reset();
+					if (refresh) {
+						latest = receipt();
+						render();
+						await until(() => document.querySelector('.application-status-label'));
+						queryFailure = failure;
+						window.dispatchEvent(new window.Event('focus'));
+					} else { queryFailure = failure; render(); }
+					const selector = refresh ? '.application-refresh-error p' : '.application-notice[role="alert"] p';
+					await until(() => document.querySelector(selector));
+					assert.equal(document.querySelector(selector).textContent, labels[readKey]);
+					assert.equal(document.querySelector(selector).querySelector('img'), null);
+					assert.equal(writes().length, 0);
+					if (refresh) assert.equal(document.querySelector('.application-status-label').textContent, labels['Status PENDING']);
+					else assert.equal(document.querySelector('form'), null);
+				}
+				reset(); render();
+				await until(() => document.querySelector('form'));
+				fill();
+				mutationFailure = failure;
+				submit();
+				await until(() => document.querySelector('#application-error'));
+				assert.equal(document.querySelector('#application-error').textContent, labels['Submission error']);
+				assert.equal(field('bio').value, ' Philosophy ');
+				assert.deepEqual(writes()[0].variables.input, { fullName: 'Alex Trainer', categories: ['YOGA'],
+					experienceSummary: 'Experience', bio: 'Philosophy' });
+				assert.equal(document.querySelector('button[type="submit"]').disabled, true);
+				submit();
+				assert.equal(writes().length, 1);
+				assert.equal(document.querySelector('#application-error').querySelector('img'), null);
+				pass(String(locale) + ' / ' + kind + ': safe initial/refresh/submission errors; payload, draft and one-write recheck preserved');
+			}
+		}
+		locale = 'en'; reset(); render();
+		await until(() => document.querySelector('form'));
+		fill();
+		mutationFailure = 'PRIVATE_E5_SWITCH';
+		submit();
+		await until(() => document.querySelector('#application-error'));
+		const mountedForm = document.querySelector('form'), requestCount = requests.length;
+		for (locale of ['en', 'kr', 'ru', 'en']) {
+			await i18n.changeLanguage(locale);
+			render();
+			assert.equal(document.querySelector('form'), mountedForm);
+			assert.equal(document.querySelector('#application-error').textContent, resources[locale]['trainer-application']['Submission error']);
+			assert.equal(document.querySelector('button[type="submit"]').textContent, resources[locale]['trainer-application']['Submit application']);
+			assert.equal(field('bio').value, ' Philosophy ');
+			assert.equal(requests.length, requestCount);
+			assert.equal(writes().length, 1);
+		}
+		pass('same mounted submission error translates EN → KR → RU → EN without another request/write or draft loss');
+		locale = 'kr'; reset(); render();
+		await until(() => document.querySelector('form'));
+		input('fullName', 'ab'); submit();
+		const validationForm = document.querySelector('form');
+		for (locale of ['kr', 'ru']) {
+			await i18n.changeLanguage(locale); render();
+			assert.equal(document.querySelector('form'), validationForm);
+			assert.equal(document.querySelector('label[for="application-fullName"]').textContent, resources[locale]['trainer-application']['Full Name']);
+			assert.equal(document.getElementById('application-fullName-error').textContent, resources[locale]['trainer-application']['Full name error']);
+			assert.equal(writes().length, 0);
+		}
+		pass('KR → RU preserves the mounted invalid form and translates labels/validation with zero writes');
+		assert.equal(liveRequests, 0);
+		pass('localization UI coverage uses owned Apollo transports only; live HTTP is forbidden and no database fixture starts');
 	} finally {
 		flushSync(() => root.unmount());
 		client?.stop();

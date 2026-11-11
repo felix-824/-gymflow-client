@@ -13,7 +13,6 @@ import { GET_MY_TRAINER_APPLICATION } from '../../../apollo/user/query';
 import { SUBMIT_TRAINER_APPLICATION } from '../../../apollo/user/mutation';
 import { authErrorVar, authReadyVar, userVar } from '../../../apollo/store';
 import { getAuthSessionId, updateUserInfo } from '../../auth';
-import { authErrorMessage } from '../../auth-form';
 import { TrainerApplicationStatus } from '../../enums/trainer-application.enum';
 import {
 	trainerApplicationCategories,
@@ -58,7 +57,7 @@ function ApplicationLifecycle({
 		bio: '',
 	});
 	const [errors, setErrors] = useState<TrainerApplicationErrors>({});
-	const [error, setError] = useState('');
+	const [error, setError] = useState<'' | 'Submission error'>('');
 	const [application, setApplication] = useState<Application | null>();
 	const [previousApplicationId, setPreviousApplicationId] = useState<string>();
 	const [invalidRead, setInvalidRead] = useState(false);
@@ -224,9 +223,9 @@ function ApplicationLifecycle({
 				throw new Error(t('Submission error'));
 			setApplication(application);
 			setPreviousApplicationId(undefined);
-		} catch (failure) {
+		} catch {
 			if (!activeAccount()) return;
-			setError(authErrorMessage(failure, t('Connection error'), t('Submission error')));
+			setError('Submission error');
 			// A read must reconcile an uncertain/duplicate write before another explicit submission.
 			setNeedsRecheck(true);
 		} finally {
@@ -283,7 +282,7 @@ function ApplicationLifecycle({
 				</header>
 				{(query.error || invalidRead) && application !== undefined && (
 					<div className="application-refresh-error" role="alert">
-						<p>{authErrorMessage(query.error, t('Connection error'), t('Query error'))}</p>
+						<p>{t(query.error?.networkError ? 'Connection error' : 'Query error')}</p>
 						<Button onClick={() => void retryQuery()}>{t('Retry')}</Button>
 					</div>
 				)}
@@ -303,7 +302,7 @@ function ApplicationLifecycle({
 					</p>
 				) : application === undefined ? (
 					<div className="application-notice" role="alert">
-						<p>{authErrorMessage(query.error, t('Connection error'), t('Query error'))}</p>
+						<p>{t(query.error?.networkError ? 'Connection error' : 'Query error')}</p>
 						<Button onClick={() => void retryQuery()}>{t('Retry')}</Button>
 					</div>
 				) : user.memberType === 'TRAINER' ? (
@@ -386,7 +385,7 @@ function ApplicationLifecycle({
 						<p className="application-review-note">{t('Review note')}</p>
 						{error && (
 							<p className="application-error" id="application-error" role="alert">
-								{error}
+								{t(error)}
 							</p>
 						)}
 						{needsRecheck && (
