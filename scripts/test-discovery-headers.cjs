@@ -38,7 +38,7 @@ async function main() {
 	const i18n = require('i18next').createInstance();
 	const resources = Object.fromEntries(['en', 'kr', 'ru'].map((locale) => [locale, { common: JSON.parse(fs.readFileSync(path.join(base, 'public/locales', locale, 'common.json'), 'utf8')) }]));
 	await i18n.init({ resources, lng: 'en', initImmediate: false });
-	let Page, route = 'program', mobile = false, failure = false, empty = false, checks = 0;
+	let Page, route = 'program', mobile = false, failure = false, empty = false, trainerSearchFixture = false, checks = 0;
 	const requests = [], navigations = [];
 	const pass = (name) => { checks++; console.log('PASS FD-1B ' + name); };
 	const root = createRoot(document.getElementById('root'));
@@ -64,13 +64,24 @@ async function main() {
 		memberData: { _id: 'trainer', memberNick: 'trainer', memberFullName: 'QA Trainer', memberType: 'TRAINER', memberImage: '', memberDesc: '', memberPrograms: 4, memberRank: 0, memberLikes: 3, memberViews: 12 },
 	}));
 	const trainers = Array.from({ length: 9 }, (_, index) => ({ _id: String(index), memberNick: 'trainer' + index, memberFullName: 'QA Trainer ' + index, memberPrograms: 4, memberLikes: 3, memberViews: 12, memberType: 'TRAINER', memberImage: '', memberDesc: '', memberFollowers: 0, memberRank: 0, meLiked: [], meFollowed: [] }));
+	const searchableTrainers = trainers.slice(0, 8).map((trainer, index) => ({ ...trainer, _id: 'search-' + index,
+		memberNick: index === 0 ? 'daniel_park' : 'clear_trainer_' + index,
+		memberFullName: index === 0 ? 'Daniel Park' : trainer.memberFullName,
+	}));
 	const client = new apollo.ApolloClient({ cache: new apollo.InMemoryCache(), link: new apollo.ApolloLink((operation) => new apollo.Observable((observer) => {
 		assert(['GetPrograms', 'GetTrainers'].includes(operation.operationName), 'Only catalog reads are permitted');
 		requests.push(JSON.parse(JSON.stringify(operation.variables.input)));
 		const timer = setTimeout(() => {
 			if (failure) return observer.error(new Error('controlled transport failure'));
 			const field = operation.operationName === 'GetPrograms' ? 'getPrograms' : 'getTrainers';
-			observer.next({ data: { [field]: { list: empty ? [] : field === 'getPrograms' ? programs : trainers, metaCounter: [{ total: empty ? 0 : 40 }] } } }); observer.complete();
+			let list = field === 'getPrograms' ? programs : trainers, total = 40;
+			if (field === 'getTrainers' && trainerSearchFixture) {
+				const input = operation.variables.input;
+				const matches = searchableTrainers.filter(trainer => trainer.memberNick.includes(input.search.text ?? ''));
+				total = matches.length;
+				list = matches.slice((input.page - 1) * input.limit, input.page * input.limit);
+			}
+			observer.next({ data: { [field]: { list: empty ? [] : list, metaCounter: [{ total: empty ? 0 : total }] } } }); observer.complete();
 		}, 5);
 		return () => clearTimeout(timer);
 	})) });
@@ -137,6 +148,55 @@ async function main() {
 			pass(route + ' existing error and empty listing states retain the independent banner');
 			empty = false;
 		}
+		trainerSearchFixture = true;
+		const unfiltered = { page: 1, limit: 10, sort: 'memberViews', direction: 'ASC', search: {} };
+		router.query = { input: JSON.stringify(unfiltered) }; render();
+		const trainerCount = total => document.querySelector('.trainer-results-count')?.textContent === i18n.t('Trainer discovery.Count', { ns: 'common', total });
+		const trainerCards = () => [...document.querySelectorAll('.trainer-discovery-card')];
+		await wait(() => trainerCards().length === 8 && trainerCount(8));
+		const search = document.querySelector('.trainer-search input');
+		const beforeSearch = requests.length;
+		flushSync(() => Simulate.change(search, { target: { value: 'daniel_park' } }));
+		assert.equal(requests.length, beforeSearch);
+		flushSync(() => Simulate.submit(search.closest('form')));
+		await wait(() => trainerCards().length === 1 && trainerCount(1));
+		assert.equal(last().search.text, 'daniel_park');
+		assert(trainerCards()[0].textContent.includes('Daniel Park'));
+		flushSync(() => Simulate.change(search, { target: { value: '' } }));
+		await wait(() => trainerCards().length === 8 && trainerCount(8));
+		assert.equal(search.value, '');
+		assert.deepEqual(JSON.parse(router.query.input), unfiltered);
+		assert.deepEqual(last(), unfiltered);
+		assert.equal(Object.hasOwn(last().search, 'text'), false);
+		assert.equal(navigations.at(-1).options.scroll, false);
+		pass('Trainer applied search clear restores all eight cards/count and removes URL/query text without Submit');
+
+		const pagedSearch = { page: 2, limit: 2, sort: 'memberLikes', direction: 'DESC', search: { text: 'clear_trainer', gymId: 'a'.repeat(24) } };
+		router.query = { input: JSON.stringify(pagedSearch) }; render();
+		await wait(() => last().page === 2 && search.value === 'clear_trainer' && trainerCards().length === 2 && trainerCount(7));
+		flushSync(() => Simulate.change(search, { target: { value: '' } }));
+		await wait(() => last().page === 1 && trainerCards().length === 2 && trainerCount(8));
+		const clearedPage = { ...pagedSearch, page: 1, search: { gymId: pagedSearch.search.gymId } };
+		assert.deepEqual(JSON.parse(router.query.input), clearedPage);
+		assert.deepEqual(last(), clearedPage);
+		assert.equal(Object.hasOwn(last().search, 'text'), false);
+		pass('Trainer applied clear resets page above one while preserving limit, sort, direction and Gym filter');
+
+		click([...document.querySelectorAll('.MuiPagination-root button')].find(node => node.textContent === '2'));
+		await wait(() => last().page === 2 && document.querySelector('.trainer-discovery-grid').getAttribute('aria-busy') === 'false');
+		const beforeDraft = { requests: requests.length, navigations: navigations.length, input: router.query.input };
+		flushSync(() => Simulate.change(search, { target: { value: 'unsubmitted draft' } }));
+		assert.equal(search.value, 'unsubmitted draft');
+		assert.equal(requests.length, beforeDraft.requests);
+		assert.equal(navigations.length, beforeDraft.navigations);
+		flushSync(() => Simulate.change(search, { target: { value: '' } }));
+		assert.equal(search.value, '');
+		assert.equal(router.query.input, beforeDraft.input);
+		assert.equal(navigations.length, beforeDraft.navigations);
+		assert.equal(requests.length, beforeDraft.requests);
+		assert.equal(last().page, 2);
+		assert(trainerCount(8));
+		pass('Trainer unapplied draft clear leaves URL, query, page and results unchanged');
 		console.log(checks + ' discovery header/listing checks passed.');
 	} finally { flushSync(() => root.unmount()); client.stop(); dom.window.close(); }
 }

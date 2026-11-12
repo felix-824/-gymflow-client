@@ -201,7 +201,13 @@ const TrainerList: NextPage = ({ initialInput }: any) => {
 								aria-label={t('Trainer discovery.Search placeholder')}
 								placeholder={t('Trainer discovery.Search placeholder')}
 								value={searchText}
-								onChange={(event) => setSearchText(event.target.value)}
+								onChange={(event) => {
+									const value = event.target.value;
+									setSearchText(value);
+									if (value === '' && searchFilter.search.text) {
+										pushSearchFilter({ ...searchFilter, search: { ...searchFilter.search, text: '' } });
+									}
+								}}
 							/>
 						</div>
 						<Button
