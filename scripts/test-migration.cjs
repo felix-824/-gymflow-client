@@ -63,9 +63,39 @@ check('Trainer search preserves literal text and bounds normalized queries', () 
 });
 const trainerPageSource = fs.readFileSync(path.join(__dirname, '../pages/trainer/index.tsx'), 'utf8');
 const adminPageSource = fs.readFileSync(path.join(__dirname, '../pages/_admin/users/index.tsx'), 'utf8');
+function assertAdminSearchMaxLength(text) {
+	const source = ts.createSourceFile('admin-users.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+	const inputs = [];
+	const visit = (node) => {
+		if ((ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) && node.tagName.getText(source) === 'OutlinedInput') {
+			const attributes = node.attributes.properties.filter(ts.isJsxAttribute);
+			if (attributes.some((attribute) => attribute.name.text === 'id' && attribute.initializer && ts.isStringLiteral(attribute.initializer) && attribute.initializer.text === 'admin-member-search')) inputs.push(attributes);
+		}
+		ts.forEachChild(node, visit);
+	};
+	visit(source);
+	assert.equal(inputs.length, 1, 'locate the actual Admin search OutlinedInput');
+	const inputProps = inputs[0].find((attribute) => attribute.name.text === 'inputProps')?.initializer;
+	assert(inputProps && ts.isJsxExpression(inputProps) && inputProps.expression && ts.isObjectLiteralExpression(inputProps.expression), 'Admin search needs native inputProps');
+	const maxLength = inputProps.expression.properties.find((property) => ts.isPropertyAssignment(property) && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) && property.name.text === 'maxLength');
+	assert(maxLength && ts.isNumericLiteral(maxLength.initializer), 'Admin search needs numeric native maxLength');
+	assert.equal(Number(maxLength.initializer.text), 100, 'Admin search native maxLength must be 100');
+}
 check('existing Trainer and Admin search inputs expose a native 100-character bound', () => {
 	assert.match(trainerPageSource, /type=\{'search'\}\s+maxLength=\{100\}/);
-	assert.match(adminPageSource, /<OutlinedInput\s+inputProps=\{\{ maxLength: 100 \}\}/);
+	assertAdminSearchMaxLength(adminPageSource);
+});
+check('Admin native length assertion is independent of JSX attribute order', () => {
+	assertAdminSearchMaxLength('<OutlinedInput inputProps={{ maxLength: 100 }} value={searchText} id="admin-member-search" />');
+});
+for (const [name, attributes] of [
+	['missing inputProps', 'id="admin-member-search"'],
+	['missing maxLength', 'id="admin-member-search" inputProps={{}}'],
+	['maxLength 99', 'id="admin-member-search" inputProps={{ maxLength: 99 }}'],
+	['maxLength 1000', 'id="admin-member-search" inputProps={{ maxLength: 1000 }}'],
+	['string maxLength', 'id="admin-member-search" inputProps={{ maxLength: "100" }}'],
+]) check('Admin native length assertion rejects ' + name + ' despite an unrelated valid input', () => {
+	assert.throws(() => assertAdminSearchMaxLength('<><OutlinedInput ' + attributes + ' /><OutlinedInput id="unrelated" inputProps={{ maxLength: 100 }} /></>'));
 });
 check('Admin member dispatch trims literal text and omits blanks without changing filters', () => {
 	const source = ts.createSourceFile('admin-users.tsx', adminPageSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -79,14 +109,18 @@ check('Admin member dispatch trims literal text and omits blanks without changin
 	const output = ts.transpileModule('(' + handler + ')()', { compilerOptions: { target: ts.ScriptTarget.ES2019 } }).outputText;
 	for (const [searchText, expected] of [[' gym.* ', 'gym.*'], ['gym  studio', 'gym  studio'], ['   ', undefined], ['', undefined]]) {
 		const original = { page: 2, limit: 10, search: { text: 'previous', memberType: 'TRAINER', memberStatus: 'ACTIVE' } };
+		const snapshot = JSON.parse(JSON.stringify(original));
 		let dispatched;
-		vm.runInNewContext(output, { searchText, membersInquiry: original, setMembersInquiry: (value) => { dispatched = value; }, console });
+		let menuCloses = 0;
+		vm.runInNewContext(output, { searchText, membersInquiry: original, menuIconCloseHandler: () => { menuCloses++; }, setMembersInquiry: (value) => { dispatched = value; }, console });
 		assert.equal(dispatched.search.text, expected);
 		assert.equal(Object.hasOwn(dispatched.search, 'text'), expected !== undefined);
 		assert.equal(dispatched.search.memberType, 'TRAINER');
 		assert.equal(dispatched.search.memberStatus, 'ACTIVE');
-		assert.equal(dispatched.page, original.page);
-		assert.equal(original.search.text, 'previous');
+		assert.equal(dispatched.page, 1);
+		assert.equal(dispatched.limit, original.limit);
+		assert.equal(menuCloses, 1);
+		assert.deepEqual(original, snapshot);
 	}
 });
 check('a free program is valid', () => assert.equal(forms.programFormError(valid), ''));

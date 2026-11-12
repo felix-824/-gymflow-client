@@ -45,7 +45,7 @@ async function main() {
 	pass('EN/KR/RU workspace keys are complete and nonempty');
 	const { JSDOM } = require('jsdom');
 	const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/_admin/profile' });
-	const globals = ['window', 'document', 'HTMLElement', 'DocumentFragment', 'navigator', 'localStorage'];
+	const globals = ['window', 'document', 'HTMLElement', 'DocumentFragment', 'Image', 'navigator', 'localStorage'];
 	const previous = Object.fromEntries(globals.map((name) => [name, Object.getOwnPropertyDescriptor(global, name)]));
 	for (const name of globals) Object.defineProperty(global, name, { value: dom.window[name], configurable: true });
 	let root, client;
@@ -145,6 +145,77 @@ async function main() {
 			router.query = { category }; render(MyPage); assert(document.querySelector('[data-page="' + marker + '"]'));
 		}
 		pass('actual My Page waits for restoration, replaces Admin default and preserves shared article components without legacy flash');
+		const containedCache = new Map();
+		const containedMocks = { ...mocks };
+		for (const component of ['NoticeList', 'InquiryList', 'FaqList']) {
+			Object.defineProperty(containedMocks, '../../../libs/components/admin/cs/' + component, {
+				get: () => assert.fail('Contained routes must never load legacy ' + component),
+			});
+		}
+		const Landing = load('pages/_admin/index.tsx', containedMocks, containedCache).default;
+		const routeDestinations = [];
+		const originalReplace = router.replace;
+		router.replace = async (href) => {
+			routeDestinations.push(href);
+			assert.equal(href, '/_admin/users', 'only the existing Admin landing destination is allowed');
+			router.pathname = router.asPath = href;
+			return true;
+		};
+		const beforeEffects = { saves: saves.length, uploads, logoutOptions };
+		try {
+			for (mobile of [false, true]) for (const locale of ['en', 'kr', 'ru']) for (const route of ['notice', 'inquiry', 'faq']) {
+				const Alias = load('pages/_admin/cs/' + route + '.tsx', containedMocks, containedCache).default;
+				assert.equal(Alias, Landing, 'reuse the actual guarded Admin landing component');
+				const labels = adminWorkspaceLabels(locale);
+				for (const [state, account, ready, error, routerReady] of [
+					['unresolved', admin, false, '', true],
+					['guest', {}, true, '', true],
+					['USER', { ...admin, memberType: 'USER' }, true, '', true],
+					['TRAINER', { ...admin, memberType: 'TRAINER' }, true, '', true],
+					['blocked ADMIN', { ...admin, memberStatus: 'BLOCK' }, true, '', true],
+					['deleted ADMIN', { ...admin, memberStatus: 'DELETE' }, true, '', true],
+					['session error', admin, true, 'private session failure', true],
+					['router pending', admin, true, '', false],
+					['ACTIVE ADMIN', admin, true, '', true],
+				]) {
+					flushSync(() => root.render(null));
+					const legacyPath = '/_admin/cs/' + route;
+					router.pathname = legacyPath; router.asPath = legacyPath + '?id=obsolete';
+					router.query = { id: 'obsolete' }; router.locale = locale; router.isReady = routerReady;
+					store.userVar(account); store.authReadyVar(ready); store.authErrorVar(error);
+					routeDestinations.length = 0;
+					render(Alias); await tick();
+					assert(!document.querySelector('table, .table-wrap, .content, input, [data-page]'));
+					assert(!/Notice Management|Inquiry Management|FAQ Management|member\.mb_|mb id/.test(document.body.textContent));
+					if (state === 'ACTIVE ADMIN') {
+						await wait(() => routeDestinations.length > 0);
+						assert.deepEqual(routeDestinations, ['/_admin/users']);
+						assert(document.querySelector('.admin-workspace'));
+						if (mobile) { flushSync(() => document.querySelector('button[aria-label="' + labels.openMenu + '"]').click()); await tick(); }
+						assert.deepEqual([...document.querySelectorAll('.workspace-management a')].map((link) => link.getAttribute('href')), ['users', 'trainer-applications', 'gym-access', 'programs', 'gyms', 'community'].map((section) => '/_admin/' + section));
+						if (mobile) { flushSync(() => document.querySelector('button[aria-label="' + labels.closeMenu + '"]').click()); await tick(); }
+						render(Alias); await tick();
+						assert.deepEqual(routeDestinations, ['/_admin/users'], 'settled destination does not loop or revisit CS');
+					} else {
+						assert.deepEqual(routeDestinations, []);
+						assert(!document.querySelector('.admin-workspace'));
+						if (state === 'unresolved' || state === 'router pending') assert.equal(document.querySelector('[role="status"]').textContent, labels.loading);
+						else {
+							assert.equal(document.querySelector('[role="alert"]').textContent, state === 'session error' ? labels.session : labels.forbidden);
+							assert.equal(document.querySelector('.admin-access a').getAttribute('href'), '/account/join?referrer=' + encodeURIComponent(legacyPath + '?id=obsolete'));
+						}
+					}
+					assert.equal(saves.length, beforeEffects.saves);
+					assert.equal(uploads, beforeEffects.uploads);
+					assert.equal(logoutOptions, beforeEffects.logoutOptions);
+				}
+				pass(locale + ' ' + (mobile ? 'mobile' : 'desktop') + ' ' + route + ': all nine guard states, existing landing, unchanged menu and zero business mutations');
+			}
+			assert(![...containedCache.keys()].some((file) => file.includes(path.join('components', 'admin', 'cs'))));
+		} finally {
+			flushSync(() => root.render(null));
+			router.replace = originalReplace;
+		}
 	} finally {
 		root?.unmount(); client?.stop(); dom.window.close();
 		for (const [name, descriptor] of Object.entries(previous)) { if (descriptor) Object.defineProperty(global, name, descriptor); else delete global[name]; }
