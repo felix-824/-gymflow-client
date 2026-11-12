@@ -13,7 +13,7 @@ import GridViewOutlinedIcon from '@mui/icons-material/GridViewOutlined';
 import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined';
 import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
 import MenuRoundedIcon from '@mui/icons-material/MenuRounded';
-import { userVar } from '../../../apollo/store';
+import { authReadyVar, userVar } from '../../../apollo/store';
 import { logOut } from '../../auth';
 import { REACT_APP_API_URL } from '../../config';
 import GlobalProgramSearch from '../GlobalProgramSearch';
@@ -42,6 +42,7 @@ export const ProgramsHeader = () => {
 	const { t } = useTranslation('common');
 	const { t: gymT } = useTranslation('gyms');
 	const user = useReactiveVar(userVar);
+	const authReady = useReactiveVar(authReadyVar);
 	const isCompact = useMediaQuery('(max-width:1199px)');
 	const shouldReduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
 	const [localeAnchor, setLocaleAnchor] = useState<HTMLElement | null>(null);
@@ -120,6 +121,15 @@ export const ProgramsHeader = () => {
 								{memberName ? Array.from(memberName)[0].toUpperCase() : <AccountCircleOutlinedIcon />}
 							</Avatar>
 						</IconButton>
+					) : !authReady ? (
+						<Box
+							component={'span'}
+							className={'programs-account-placeholder'}
+							aria-hidden={true}
+							sx={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 48, height: 48, flexShrink: 0 }}
+						>
+							<AccountCircleOutlinedIcon />
+						</Box>
 					) : (
 						<Link
 							href={'/account/join'}

@@ -92,7 +92,7 @@ function legacyNavigation() {
 	const ownerId = 'a'.repeat(24), authorId = 'b'.repeat(24);
 	let user = { _id: ownerId, memberType: 'USER' };
 	const router = { pathname: '/community', query: {}, locale: 'en' };
-	const store = { userVar: () => user };
+	const store = { userVar: () => user, authReadyVar: () => true };
 	const link = React.forwardRef(({ href, children, passHref, scroll, legacyBehavior, ...props }, ref) =>
 		legacyBehavior ? React.cloneElement(children, { href, ref }) : React.createElement(
 			'a',

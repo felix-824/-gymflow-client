@@ -8,7 +8,7 @@ const { JSDOM } = require('jsdom');
 const base = path.resolve(__dirname, '..');
 let checks = 0;
 const pass = (name) => { checks++; console.log('PASS ' + name); };
-function checkTabletGeometry(headers) {
+function checkTabletGeometry(headers, bootstrapHeaders) {
 	const os = require('node:os'), { spawnSync } = require('node:child_process'), sass = require('sass');
 	const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'gymflow-tablet-header-'));
 	try {
@@ -16,32 +16,53 @@ function checkTabletGeometry(headers) {
 			file: path.join(base, 'scss', file), logger: sass.Logger.silent,
 			importer: (url) => url.startsWith('/scss/') ? { file: path.join(base, url.slice(1)) } : null,
 		}).css.toString()).join('\n');
-		const variants = headers.map(({ html, mui }) => '<!doctype html><html><head><style>' + css + mui + '</style></head><body><main id="pc-wrap">' + html + '</main></body></html>');
-		const frames = headers.flatMap((_, index) => [768, 1024, 1199].map((width) => '<iframe data-variant="' + index + '" style="border:0;width:' + width + 'px;height:140px"></iframe>')).join('');
+		const allHeaders = [...headers, ...bootstrapHeaders];
+		const variants = allHeaders.map(({ html, mui, surface }) => '<!doctype html><html><head><style>' + mui + '</style></head><body><main id="pc-wrap" class="' + (surface === 'discovery' ? 'program-discovery-layout' : '') + '"><div class="' + (surface === 'home' ? 'home-top-experience' : '') + '">' + html.replace(/\bsrc="[^"]*"/g, 'src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"') + '</div></main></body></html>');
+		const frames = allHeaders.flatMap((header, index) => (header.width ? [header.width] : [768, 1024, 1199]).map((width) => '<iframe data-variant="' + index + '" data-key="' + (header.key || '') + '" data-state="' + (header.state || '') + '" style="border:0;width:' + width + 'px;height:140px"></iframe>')).join('');
 		const measure = () => [...document.querySelectorAll('iframe')].map((frame) => {
 			const doc = frame.contentDocument, win = frame.contentWindow, header = doc.querySelector('.programs-header'), rect = header.getBoundingClientRect();
-			const controls = ['.programs-brand', '.global-program-search-trigger', '#programs-language-button', '.programs-auth-link', '#programs-navigation-button'].map((selector) => {
+			const account = doc.querySelector('.programs-account-placeholder') ? '.programs-account-placeholder' : doc.querySelector('#programs-account-button') ? '#programs-account-button' : '.programs-auth-link';
+			const selectors = ['.programs-brand', '.global-program-search-trigger', '#programs-language-button', account, '#programs-navigation-button'];
+			const controls = selectors.filter((selector) => win.getComputedStyle(doc.querySelector(selector)).display !== 'none').map((selector) => {
 				const element = doc.querySelector(selector), r = element.getBoundingClientRect();
 				return { selector, left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
 			});
-			return { viewport: win.innerWidth, clientWidth: doc.documentElement.clientWidth, scrollWidth: doc.documentElement.scrollWidth, headerWidth: rect.width, headerBottom: rect.bottom,
+			return { key: frame.dataset.key, state: frame.dataset.state, account, viewport: win.innerWidth, clientWidth: doc.documentElement.clientWidth, scrollWidth: doc.documentElement.scrollWidth, headerWidth: rect.width, headerBottom: rect.bottom,
 				position: win.getComputedStyle(header).position, desktopLinks: win.getComputedStyle(doc.querySelector('.programs-desktop-links')).display, controls };
 		});
 		const file = path.join(temporary, 'headers.html');
-		fs.writeFileSync(file, '<!doctype html><html><body>' + frames + '<pre id="result"></pre><script>const variants=' + JSON.stringify(variants).replace(/</g, '\\u003c') + ';document.querySelectorAll("iframe").forEach(frame=>frame.srcdoc=variants[Number(frame.dataset.variant)]);window.onload=()=>document.getElementById("result").textContent=JSON.stringify((' + measure.toString() + ')());</script></body></html>');
+		// Write child documents directly so dump-dom does not repeat the entire shared stylesheet in srcdoc attributes.
+		fs.writeFileSync(file, '<!doctype html><html><body>' + frames + '<pre id="result"></pre><script>const variants=' + JSON.stringify(variants).replace(/</g, '\\u003c') + ';const css=' + JSON.stringify(css).replace(/</g, '\\u003c') + ';window.onload=()=>document.getElementById("result").textContent=JSON.stringify((' + measure.toString() + ')());document.querySelectorAll("iframe").forEach(frame=>{const doc=frame.contentDocument;doc.open();doc.write(variants[Number(frame.dataset.variant)].replace("<style>","<style>"+css));doc.close();});</script></body></html>');
 		const result = spawnSync('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', ['--headless', '--disable-gpu', '--disable-background-networking', '--no-first-run', '--no-default-browser-check', '--user-data-dir=' + path.join(temporary, 'profile'), '--virtual-time-budget=1000', '--dump-dom', require('node:url').pathToFileURL(file).href], { encoding: 'utf8', timeout: 45000, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
 		assert.equal(result.status, 0, result.error?.message);
 		const match = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/);
 		assert(match, 'Headless header geometry is available');
 		const rows = JSON.parse(match[1]);
-		assert.equal(rows.length, headers.length * 3);
+		assert.equal(rows.length, headers.length * 3 + bootstrapHeaders.length);
 		for (const row of rows) {
-			assert.equal(row.position, 'fixed'); assert.equal(row.desktopLinks, 'none');
+			assert.equal(row.position, 'fixed'); assert.equal(row.desktopLinks, row.viewport >= 1200 ? 'flex' : 'none');
+			assert.equal(row.controls.length, row.viewport >= 1200 ? 4 : 5);
 			assert(row.scrollWidth <= row.clientWidth && Math.abs(row.headerWidth - row.clientWidth) < 1, JSON.stringify(row));
-			for (const control of row.controls) assert(control.width >= 44 && control.height >= 44 && control.left >= 0 && control.right <= row.viewport && control.top >= 0 && control.bottom <= row.headerBottom, control.selector + ' remains inside the tablet header');
+			for (const control of row.controls) {
+				// Home's existing desktop brand is 32px high; interactive account/search controls retain 44px minimums.
+				if (!row.state || control.selector !== '.programs-brand') assert(control.width >= 44 && control.height >= 44, JSON.stringify({ row, control }));
+				assert(control.left >= 0 && control.right <= row.viewport && control.top >= 0 && control.bottom <= row.headerBottom, control.selector + ' remains inside the header');
+			}
 			for (let index = 1; index < row.controls.length; index++) assert(row.controls[index - 1].right <= row.controls[index].left, 'tablet controls do not overlap');
 		}
 		pass('real Edge EN/KR/RU tablet headers at 768/1024/1199 keep all five controls visible, at least 44px, with no clipping or horizontal overflow');
+		for (const pending of rows.filter((row) => row.state === 'pending')) {
+			const restored = rows.find((row) => row.key === pending.key && row.state === 'owner');
+			assert(restored, 'each pending fixture has a restored owner geometry');
+			for (const selector of ['.global-program-search-trigger', '#programs-language-button', '#programs-navigation-button', 'account']) {
+				const before = pending.controls.find((control) => control.selector === (selector === 'account' ? pending.account : selector));
+				const after = restored.controls.find((control) => control.selector === (selector === 'account' ? restored.account : selector));
+				if (!before && !after) continue;
+				assert(before && after);
+				for (const edge of ['left', 'right', 'top', 'bottom']) assert(Math.abs(before[edge] - after[edge]) < 1, JSON.stringify({ key: pending.key, selector, before, after }));
+			}
+		}
+		pass('real Edge ' + bootstrapHeaders.length + ' Home/discovery pending/owner/guest fixtures retain contained EN/KR/RU controls at 1440/768/390; pending-to-owner action geometry stays stable');
 	} finally {
 		assert.equal(path.dirname(path.resolve(temporary)), path.resolve(os.tmpdir()));
 		assert(path.basename(temporary).startsWith('gymflow-tablet-header-'));
@@ -72,7 +93,7 @@ function loadTs(file, mocks = {}, cache = new Map()) {
 }
 async function main() {
 	const dom = new JSDOM('<div id="root"></div><button id="outside">Outside</button>', { url: 'http://localhost/' });
-	for (const name of ['window', 'document', 'HTMLElement', 'Element', 'Node', 'DocumentFragment', 'Event', 'MouseEvent', 'KeyboardEvent', 'localStorage'])
+	for (const name of ['window', 'document', 'HTMLElement', 'Element', 'Node', 'DocumentFragment', 'Event', 'MouseEvent', 'KeyboardEvent', 'Image', 'localStorage'])
 		global[name] = dom.window[name];
 	Object.defineProperty(global, 'navigator', { configurable: true, value: dom.window.navigator });
 	global.getComputedStyle = dom.window.getComputedStyle;
@@ -127,8 +148,8 @@ async function main() {
 		'next-i18next/serverSideTranslations': { serverSideTranslations: async () => ({}) },
 		'framer-motion': { motion: { create: (component) => component }, useReducedMotion: () => reducedMotion },
 		'@apollo/client': { useReactiveVar: (variable) => variable() },
-		'../../../apollo/store': { userVar: () => user },
-		'../../apollo/store': { userVar: () => user },
+		'../../../apollo/store': { userVar: () => user, authReadyVar: () => true },
+		'../../apollo/store': { userVar: () => user, authReadyVar: () => true },
 		'../../auth': { logOut() {} },
 		'../auth': { logOut() {} },
 		'../../hooks/useDeviceDetect': { __esModule: true, default: () => mobile ? 'mobile' : 'desktop' },
@@ -444,7 +465,120 @@ async function main() {
 			}
 			pass(role + ' affected tablet routes retain the existing avatar/account menu and My Page destination');
 		}
-		checkTabletGeometry(tabletHeaders);
+		const bootstrapHeaders = [];
+		{
+			const apollo = require('@apollo/client');
+			const guest = { _id: '', memberType: '', memberStatus: '' };
+			const owner = { _id: 'a'.repeat(24), memberType: 'USER', memberStatus: 'ACTIVE', memberNick: 'Bootstrap QA owner', memberImage: 'uploads/member/bootstrap.png' };
+			const store = { userVar: apollo.makeVar(guest), authReadyVar: apollo.makeVar(false), authErrorVar: apollo.makeVar('') };
+			const effects = { auth: 0, logout: 0, requests: [] };
+			const forbiddenAuth = () => { effects.auth++; throw new Error('The header must not start authentication'); };
+			const ReactiveHeader = loadTs('libs/components/program/ProgramsNavigation.tsx', { ...mocks,
+				'@apollo/client': apollo,
+				'../../../apollo/store': store,
+				'../../auth': {
+					updateUserInfo: forbiddenAuth, ensureAccessToken: forbiddenAuth, renewExpiredAccessToken: forbiddenAuth,
+					logOut: () => { effects.logout++; store.userVar(guest); store.authReadyVar(true); return Promise.resolve(true); },
+				},
+			}).ProgramsHeader;
+			const previousFetch = global.fetch, previousWindowFetch = window.fetch;
+			const previousError = console.error, previousWarn = console.warn;
+			const warnings = [];
+			global.fetch = window.fetch = async (_url, options = {}) => {
+				effects.requests.push(String(options.body || ''));
+				throw new Error('Header fixtures must not send network requests');
+			};
+			console.error = (...args) => { warnings.push(args.join(' ')); previousError(...args); };
+			console.warn = (...args) => { warnings.push(args.join(' ')); previousWarn(...args); };
+			reducedMotion = true;
+			try {
+				for (const locale of ['en', 'kr', 'ru']) for (const [width, compact, isTablet] of [[1440, false, false], [768, false, true], [390, true, false]]) for (const route of ['/', '/program']) {
+					await render(null);
+					mobile = compact; tablet = isTablet; router.locale = locale; router.pathname = route; router.query = {}; router.asPath = route;
+					await act(async () => { store.userVar(guest); store.authReadyVar(false); store.authErrorVar(''); });
+					const beforePushes = pushes.length, beforeLogout = effects.logout;
+					await render(React.createElement(React.StrictMode, null, React.createElement(ReactiveHeader)));
+					const header = document.querySelector('header');
+					const placeholder = header.querySelector('.programs-account-placeholder');
+					assert(placeholder);
+					assert.equal(placeholder.getAttribute('aria-hidden'), 'true');
+					assert(!placeholder.matches('a, button, [href], [tabindex], [role], [aria-haspopup]'));
+					assert(!placeholder.querySelector('a, button, input, [href], [tabindex], [role="button"]'));
+					assert.equal(placeholder.textContent, '');
+					assert(!header.querySelector('.programs-auth-link, #programs-account-button'));
+					assert(!document.querySelector('#programs-account-menu'));
+					document.getElementById('outside').focus();
+					placeholder.focus();
+					assert.equal(document.activeElement.id, 'outside');
+					await click(placeholder);
+					assert(!document.querySelector('#programs-account-menu'));
+					assert.equal(effects.logout, beforeLogout);
+					const capture = (state) => bootstrapHeaders.push({
+						html: header.outerHTML,
+						mui: [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules].map((rule) => rule.cssText)).join('\n'),
+						width, key: locale + ':' + width + ':' + route, state, surface: route === '/' ? 'home' : 'discovery',
+					});
+					capture('pending');
+					const guestFrames = [];
+					const observer = new window.MutationObserver(() => { if (header.querySelector('.programs-auth-link')) guestFrames.push(header.innerHTML); });
+					observer.observe(header, { childList: true, subtree: true });
+					try {
+						await act(async () => { store.userVar(owner); });
+						assert(header.querySelector('#programs-account-button'));
+						assert(!header.querySelector('.programs-account-placeholder, .programs-auth-link'));
+						await act(async () => { store.authReadyVar(true); });
+						assert.equal(document.querySelector('header'), header, 'restoration must not remount the header');
+						assert.equal(guestFrames.length, 0, 'restoration must never insert a guest link');
+					} finally { observer.disconnect(); }
+					assert(header.querySelector('.MuiAvatar-root img').getAttribute('src').endsWith('/' + owner.memberImage));
+					capture('owner');
+					await click(header.querySelector('#programs-account-button'));
+					assert(document.querySelector('#programs-account-menu a[href="/mypage"]'));
+					assert(document.querySelector('#programs-account-menu').textContent.includes(owner.memberNick));
+					await escape(document.querySelector('#programs-account-menu [role="menu"]'));
+					await act(async () => { store.userVar(guest); store.authReadyVar(false); });
+					assert(header.querySelector('.programs-account-placeholder'));
+					await act(async () => { store.authReadyVar(true); });
+					const assertGuest = () => {
+						const link = header.querySelector('.programs-auth-link');
+						assert(link); assert.equal(link.getAttribute('href'), '/account/join');
+						assert.equal(link.getAttribute('aria-label'), i18n.getFixedT(locale)('Login') + ' / ' + i18n.getFixedT(locale)('Register'));
+						assert(!header.querySelector('.programs-account-placeholder, #programs-account-button'));
+					};
+					assertGuest();
+					capture('guest');
+					await act(async () => { store.authErrorVar('Could not restore your session. Please retry.'); });
+					assertGuest();
+					for (const role of ['USER', 'TRAINER', 'ADMIN']) {
+						await act(async () => { store.userVar({ ...owner, memberType: role }); store.authReadyVar(false); });
+						assert(header.querySelector('#programs-account-button'), role + ' owner takes precedence over readiness');
+						assert(!header.querySelector('.programs-account-placeholder, .programs-auth-link'));
+					}
+					await act(async () => { store.userVar(owner); store.authReadyVar(true); store.authErrorVar(''); });
+					await click(header.querySelector('#programs-account-button'));
+					const logout = [...document.querySelectorAll('#programs-account-menu [role="menuitem"]')].find((item) => item.textContent === i18n.getFixedT(locale)('Program navigation.Logout'));
+					await click(logout);
+					assert.equal(effects.logout, beforeLogout + 1);
+					assertGuest();
+					assert.equal(document.querySelector('header'), header, 'settled logout must not remount the header');
+					assert.equal(pushes.length, beforePushes, 'state changes and the placeholder must not navigate');
+					assert.equal(effects.auth, 0);
+					assert.equal(effects.requests.filter((query) => /refreshSession/i.test(query)).length, 0);
+					assert.equal(effects.requests.filter((query) => /getMyMember/i.test(query)).length, 0);
+					assert.equal(effects.requests.filter((query) => /\bmutation\b/i.test(query)).length, 0);
+					assert.equal(effects.requests.length, 0);
+					pass(locale + ' ' + width + ' ' + route + ' real reactive StrictMode header: inert pending, restored image/menu, localized guest, owner precedence, settled logout; zero auth/network/navigation side effects');
+				}
+				assert.deepEqual(warnings, [], 'bootstrap transitions must not add React/runtime warnings');
+			} finally {
+				await render(null);
+				global.fetch = previousFetch;
+				if (previousWindowFetch === undefined) delete window.fetch; else window.fetch = previousWindowFetch;
+				console.error = previousError; console.warn = previousWarn;
+				reducedMotion = false;
+			}
+		}
+		checkTabletGeometry(tabletHeaders, bootstrapHeaders);
 		tablet = false;
 		user = { _id: '', memberType: 'USER' };
 		router.locale = 'en';

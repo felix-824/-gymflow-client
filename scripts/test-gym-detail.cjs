@@ -61,7 +61,7 @@ async function main() {
 			deletedAt: null, createdAt: '2026-10-31T00:00:00.000Z', updatedAt: '2026-10-31T00:00:00.000Z', meLiked: [],
 		});
 		const router = { isReady: false, locale: 'en', pathname: '/gym/detail', query: {}, push: async () => { throw new Error('Child state must stay local'); } };
-		const store = { userVar: apollo.makeVar({}) };
+		const store = { userVar: apollo.makeVar({}), authReadyVar: apollo.makeVar(true) };
 		const mocks = {
 			'next/router': { useRouter: () => router }, 'next/head': { __esModule: true, default: () => null },
 			'next/link': { __esModule: true, default: React.forwardRef(function MockLink({ href, children, passHref, legacyBehavior, ...props }, ref) { return React.createElement('a', { ...props, ref, href: typeof href === 'string' ? href : href.pathname + '?' + new URLSearchParams(href.query) }, children); }) },
