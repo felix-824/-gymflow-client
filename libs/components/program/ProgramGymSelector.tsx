@@ -126,10 +126,11 @@ const ProgramGymSelector = ({
 			{gymId && (
 				<div className="editor-gym-current" aria-live="polite">
 					<strong>
-						{t('venue.current')}: {venue?.gymName ?? t('venue.unavailable')}
+						<span className="editor-gym-current-label">{t('venue.current')}: </span>
+						<span className="editor-gym-current-name">{venue?.gymName ?? t('venue.unavailable')}</span>
 					</strong>
 					{venue && (
-						<span>
+						<span className="editor-gym-current-address">
 							{t('locations.' + venue.gymLocation)} · {venue.gymAddress}
 						</span>
 					)}

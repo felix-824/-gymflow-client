@@ -328,6 +328,10 @@
 		line-height: 1.5;
 		overflow-wrap: anywhere;
 		span { color: #5b5e68; }
+		.editor-gym-current-label, .editor-gym-current-name {
+			color: inherit;
+			line-height: inherit;
+		}
 	}
 	.editor-gym-results {
 		min-height: 76px;
@@ -649,6 +653,43 @@
 		}
 		.editor-location-fields {
 			grid-template-columns: minmax(0, 1fr);
+		}
+		#program-gym {
+			padding-right: 32px;
+			white-space: nowrap;
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+		.editor-gym-current {
+			gap: 8px;
+			.editor-gym-current-label {
+				display: block;
+				margin-bottom: 4px;
+				font-size: 12px;
+				font-weight: 600;
+				line-height: 1.5;
+			}
+			.editor-gym-current-name {
+				display: block;
+				font-size: 14px;
+				font-weight: 500;
+				line-height: 1.5;
+			}
+			.editor-gym-current-address {
+				font-size: 13px;
+				line-height: 1.5;
+			}
+			.editor-gym-current-name, .editor-gym-current-address {
+				min-width: 0;
+				white-space: normal;
+				overflow-wrap: anywhere;
+				word-break: normal;
+			}
+		}
+		.editor-gym-venue .editor-note {
+			font-size: 12px;
+			line-height: 1.5;
+			overflow-wrap: anywhere;
 		}
 		.editor-photo-grid {
 			display: grid;

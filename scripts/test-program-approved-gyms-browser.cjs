@@ -10,7 +10,8 @@ async function main() {
 	const origin = new URL(process.env.GYMFLOW_QA_URL || 'http://localhost:3000');
 	assert(['localhost', '127.0.0.1'].includes(origin.hostname));
 	assert(fs.existsSync(process.env.GYMFLOW_QA_BROWSER || ''));
-	const output = fs.mkdtempSync(path.join(os.tmpdir(), 'gymflow-approved-program-browser-'));
+	const captureMobileLong = process.argv.includes('--capture-mobile-long');
+	let output;
 	const browser = await chromium.launch({ executablePath: process.env.GYMFLOW_QA_BROWSER, headless: true });
 	const context = await browser.newContext();
 	const page = await context.newPage();
@@ -132,6 +133,84 @@ async function main() {
 	});
 	const labels = (locale) =>
 		JSON.parse(fs.readFileSync(path.join(__dirname, '../public/locales', locale, 'gyms.json'), 'utf8')).venue;
+	const checkSummary = async (width) => {
+		const summary = await page.locator('.editor-gym-current').evaluate((el) => {
+			const measure = (node) => {
+				const style = getComputedStyle(node);
+				const rect = node.getBoundingClientRect();
+				const range = document.createRange();
+				range.selectNodeContents(node);
+				return {
+					text: node.textContent,
+					display: style.display,
+					fontSize: parseFloat(style.fontSize),
+					weight: Number(style.fontWeight),
+					lineHeight: parseFloat(style.lineHeight),
+					whiteSpace: style.whiteSpace,
+					overflowWrap: style.overflowWrap,
+					overflow: style.overflow,
+					maxHeight: style.maxHeight,
+					clamp: style.webkitLineClamp,
+					height: rect.height,
+					top: rect.top,
+					bottom: rect.bottom,
+					hidden: node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1,
+					textOutside: [...range.getClientRects()].some(
+						(line) => line.left < rect.left - 1 || line.right > rect.right + 1 ||
+							line.top < rect.top - 1 || line.bottom > rect.bottom + 1,
+					),
+				};
+			};
+			return {
+				label: measure(el.querySelector('.editor-gym-current-label')),
+				name: measure(el.querySelector('.editor-gym-current-name')),
+				address: measure(el.querySelector('.editor-gym-current-address')),
+				note: measure(document.querySelector('#program-gym-note')),
+				select: measure(document.querySelector('#program-gym')),
+				height: el.getBoundingClientRect().height,
+				cardHeight: el.closest('.editor-location').getBoundingClientRect().height,
+			};
+		});
+		const venue = state === 'unavailable' ? unavailable : approved[0];
+		assert.equal(summary.name.text, venue.gymName);
+		assert(summary.address.text.endsWith(venue.gymAddress));
+		if (width <= 767) {
+			assert.equal(summary.label.display, 'block');
+			assert.equal(summary.name.display, 'block');
+			assert(summary.name.fontSize >= 14 && summary.name.fontSize <= 16);
+			assert(summary.name.weight <= 600);
+			assert(summary.address.fontSize >= 13);
+			assert(summary.name.lineHeight >= summary.name.fontSize * 1.5);
+			assert(summary.address.lineHeight >= summary.address.fontSize * 1.5);
+			assert(summary.note.lineHeight >= summary.note.fontSize * 1.5);
+			for (const field of [summary.name, summary.address]) {
+				assert.equal(field.whiteSpace, 'normal');
+				assert.equal(field.overflowWrap, 'anywhere');
+				assert.equal(field.overflow, 'visible');
+				assert.equal(field.maxHeight, 'none');
+				assert.equal(field.clamp, 'none');
+				assert(!field.hidden && !field.textOutside, JSON.stringify(field));
+			}
+			assert(summary.label.top >= summary.select.bottom);
+			assert(summary.name.top >= summary.label.bottom);
+			assert(summary.address.top >= summary.name.bottom);
+			assert(summary.note.top >= summary.address.bottom);
+			assert(summary.name.height <= 126 && summary.address.height <= 100);
+			assert(summary.height <= 260 && summary.cardHeight <= 1100);
+			assert(summary.select.height >= 44 && summary.select.height <= 48);
+			assert.equal(summary.select.whiteSpace, 'nowrap');
+			assert.equal(await page.locator('#program-gym').evaluate((el) => getComputedStyle(el).textOverflow), 'ellipsis');
+		} else {
+			assert.equal(summary.label.display, 'inline');
+			assert.equal(summary.name.display, 'inline');
+			assert.equal(summary.name.fontSize, 12);
+			assert.equal(summary.name.weight, 700);
+			assert.equal(summary.name.lineHeight, 18);
+			assert.equal(summary.address.fontSize, 12);
+			assert.equal(summary.address.lineHeight, 14.4);
+		}
+		return summary;
+	};
 	const capture = async (locale, width, current) => {
 		const measures = await page.evaluate(() => {
 			const shown = (el) => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
@@ -161,8 +240,8 @@ async function main() {
 		assert.deepEqual(measures.bad, [], JSON.stringify({ locale, width, current, measures }));
 		assert.deepEqual(measures.smallTargets, []);
 		await page.locator('.editor-location').scrollIntoViewIfNeeded();
-		await page.screenshot({ path: path.join(output, `${locale}-${width}-${current}.png`), fullPage: true });
-		results.push({ locale, width, state: current, ...measures });
+		const readability = ['create', 'approved', 'unavailable'].includes(current) ? await checkSummary(width) : null;
+		results.push({ locale, width, state: current, ...measures, readability });
 	};
 	try {
 		for (const locale of ['en', 'kr', 'ru'])
@@ -223,6 +302,41 @@ async function main() {
 				hold?.();
 			}
 		}
+		const profiles = {
+			spaced: {
+				gymName: 'Strength and Movement Training Studio '.repeat(3).slice(0, 100),
+				gymAddress: 'A long physical venue address in Seoul. '.repeat(3).slice(0, 100),
+			},
+			unbroken: {
+				gymName: 'LongVenueName'.repeat(8).slice(0, 100),
+				gymAddress: 'LongFacilityAddress'.repeat(6).slice(0, 100),
+			},
+			short: { gymName: 'Aerin Movement Seongsu', gymAddress: '24 Seongsu-ro, Seoul' },
+		};
+		for (const locale of ['en', 'ru'])
+			for (const [profile, venue] of Object.entries(profiles)) {
+				if (profile !== 'short') {
+					assert.equal(venue.gymName.length, 100);
+					assert.equal(venue.gymAddress.length, 100);
+				}
+				Object.assign(approved[0], venue);
+				for (state of ['create', 'approved']) {
+					await page.goto(
+						origin.origin + (locale === 'en' ? '' : '/' + locale) +
+							'/mypage?category=addProgram' + (state === 'approved' ? '&programId=' + id : ''),
+						{ waitUntil: 'domcontentloaded' },
+					);
+					await page.locator('#program-gym').waitFor();
+					await page.waitForFunction(
+						() => document.querySelector('#program-gym-state')?.getAttribute('aria-busy') === 'false',
+					);
+					if (state === 'create') await page.locator('#program-gym').selectOption(approved[0]._id);
+					await page.waitForFunction(() => !document.querySelector('.editor-gym-current [role=status]'));
+					assert.equal(await page.locator('#program-gym').inputValue(), approved[0]._id);
+					await capture(locale, 390, state);
+					results[results.length - 1].profile = profile;
+				}
+			}
 		const common = JSON.parse(fs.readFileSync(path.join(__dirname, '../public/locales/en/common.json'), 'utf8'))[
 			'Trainer programs'
 		];
@@ -255,12 +369,38 @@ async function main() {
 		}
 		assert.deepEqual(errors, []);
 		assert(!requests.some(({ field }) => /create|update|submit|revoke|review|getGyms/.test(field)));
-		fs.writeFileSync(
+		assert(!requests.some(({ field }) => /delete|upload|logout/.test(field)));
+		console.log(`${results.length} responsive/readability cases passed; 2 reactivation cancellation cases passed.`);
+		const screenshots = [];
+		if (captureMobileLong) {
+			output = fs.mkdtempSync(path.join(os.tmpdir(), 'gymflow-p2qa09-long-gym-fixed-'));
+			Object.assign(approved[0], profiles.unbroken);
+			for (state of ['create', 'approved']) {
+				await page.goto(
+					origin.origin + '/mypage?category=addProgram' + (state === 'approved' ? '&programId=' + id : ''),
+					{ waitUntil: 'domcontentloaded' },
+				);
+				await page.locator('#program-gym').waitFor();
+				await page.waitForFunction(
+					() => document.querySelector('#program-gym-state')?.getAttribute('aria-busy') === 'false',
+				);
+				if (state === 'create') await page.locator('#program-gym').selectOption(approved[0]._id);
+				await page.waitForFunction(() => !document.querySelector('.editor-gym-current [role=status]'));
+				await checkSummary(390);
+				await page.locator('.editor-location').scrollIntoViewIfNeeded();
+				const file = path.join(output, `en-390-${state === 'create' ? 'create' : 'edit'}-long-gym.png`);
+				await page.screenshot({ path: file, fullPage: true });
+				screenshots.push(file);
+			}
+		}
+		assert.deepEqual(errors, []);
+		assert(!requests.some(({ field }) => /create|update|submit|revoke|review|getGyms|delete|upload|logout/.test(field)));
+		if (output) fs.writeFileSync(
 			path.join(output, 'results.json'),
-			JSON.stringify({ results, errors, notices: [...new Set(notices)], requests }, null, 2),
+			JSON.stringify({ results, screenshots, errors, notices: [...new Set(notices)], requests }, null, 2),
 		);
 		console.log(
-			`${results.length} responsive captures passed; approved/unavailable reactivation controls passed. All GraphQL intercepted. Artifacts: ${output}`,
+			`All GraphQL intercepted; 0 domain mutations. Screenshots: ${JSON.stringify(screenshots)}`,
 		);
 		console.log('Browser notices: ' + JSON.stringify([...new Set(notices)]));
 	} finally {
