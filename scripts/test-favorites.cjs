@@ -89,6 +89,150 @@ async function staticChecks() {
 	pass('complete desktop and mobile SCSS entrypoints compile with existing imports');
 	return { i18n, resources };
 }
+async function navigationChecks({ i18n }) {
+	const sass = require('sass'),
+		postcss = require('postcss');
+	const favorites = postcss.parse(
+		sass.renderSync({ file: path.join(__dirname, '../scss/pc/mypage/myFavorites.scss') }).css,
+	);
+	const globalStyles = postcss.parse(sass.renderSync({ file: path.join(__dirname, '../scss/app.scss') }).css);
+	// Select applicable media rules explicitly: JSDOM does not implement responsive layout.
+	const stylesAt = (width) => {
+		const selected = postcss.root();
+		for (const sheet of [globalStyles, favorites])
+			sheet.walkRules((rule) => {
+				if (rule.selector !== 'a' && !rule.selector.includes('.user-account-navigation')) return;
+				for (let parent = rule.parent; parent; parent = parent.parent) {
+					if (parent.type !== 'atrule' || parent.name !== 'media') continue;
+					for (const [, direction, boundary] of parent.params.matchAll(/(max|min)-width:\s*(\d+)px/g))
+						if (direction === 'max' ? width > Number(boundary) : width < Number(boundary)) return;
+				}
+				selected.append(rule.clone());
+			});
+		return selected.toString();
+	};
+	let mobileLink;
+	favorites.walkRules((rule) => {
+		if (rule.selector.endsWith('.user-account-navigation a') && rule.parent.params === '(max-width: 767px)')
+			mobileLink = rule;
+	});
+	assert.ok(mobileLink, 'existing Favorites mobile link rule');
+	assert.ok(mobileLink.nodes.some((node) => node.prop === 'white-space' && node.value === 'normal'));
+	pass('Favorites mobile links explicitly permit wrapping inside the existing 767px breakpoint');
+	const { JSDOM } = require('jsdom');
+	const dom = new JSDOM(
+		'<!doctype html><html><head></head><body><div id="pc-wrap" class="user-favorites-layout"><div id="root"></div></div></body></html>',
+		{ url: 'http://localhost/mypage?category=myFavorites' },
+	);
+	const globals = ['window', 'document', 'navigator', 'HTMLElement', 'DocumentFragment', 'IS_REACT_ACT_ENVIRONMENT'];
+	const previous = globals.map((name) => Object.getOwnPropertyDescriptor(global, name));
+	let root;
+	try {
+		for (const name of globals)
+			Object.defineProperty(global, name, {
+				value: name === 'IS_REACT_ACT_ENVIRONMENT' ? true : dom.window[name],
+				configurable: true,
+				writable: true,
+			});
+		const React = require('react'),
+			{ act } = require('react-dom/test-utils');
+		const user = { _id: 'favorites-navigation-user', memberType: 'USER', memberStatus: 'ACTIVE' };
+		const programs = [1, 2].map((id) => ({
+			_id: 'saved-' + id,
+			programName: 'Saved program ' + id,
+			programImages: [],
+			programCategory: 'MUSCLE_GAIN',
+			programType: 'PT_1ON1',
+			programLocation: 'SEOUL',
+			programDuration: 60,
+			programPrice: 25000,
+		}));
+		let reads = 0;
+		const client = {
+			query: async () => {
+				reads++;
+				return { data: { getFavorites: { list: programs, metaCounter: [{ total: 2 }] } } };
+			},
+		};
+		const rejectMutation = () => assert.fail('Navigation regression must not mutate data');
+		const store = { userVar: () => user, authReadyVar: () => true, authErrorVar: () => '' };
+		function Link({ href, children, passHref, ...props }) {
+			return React.createElement(
+				'a',
+				{ ...props, href: typeof href === 'string' ? href : href.pathname + '?' + new URLSearchParams(href.query) },
+				children,
+			);
+		}
+		const Favorites = loadTs(path.join(__dirname, '../libs/components/mypage/MyFavorites.tsx'), {
+			'next/link': { __esModule: true, default: Link },
+			'next/router': { useRouter: () => ({ isReady: true, query: { category: 'myFavorites' } }) },
+			'next-i18next': { useTranslation: (namespace) => ({ t: i18n.getFixedT('en', namespace) }) },
+			'@apollo/client': {
+				useApolloClient: () => client,
+				useReactiveVar: (variable) => variable(),
+				useMutation: () => [rejectMutation],
+			},
+			'../../../apollo/store': store,
+			'../../../apollo/user/query': { GET_FAVORITES: {} },
+			'../../../apollo/user/mutation': { LIKE_TARGET_PROGRAM: {} },
+			'../../auth': { getJwtToken: () => '', updateUserInfo: rejectMutation },
+			'../../config': { REACT_APP_API_URL: 'http://fixture.invalid' },
+			'../../utils': { formatterStr: (value) => String(value) },
+		}).default;
+		root = require('react-dom/client').createRoot(document.getElementById('root'));
+		await act(async () => root.render(React.createElement(Favorites)));
+		const navigation = document.querySelector('.user-account-navigation');
+		const links = [...navigation.querySelectorAll('a')];
+		assert.deepEqual(
+			links.map((link) => link.getAttribute('href')),
+			['myBookings', 'myFavorites', 'myArticles', 'followers', 'myProfile'].map(
+				(category) => '/mypage?category=' + category,
+			),
+		);
+		assert.deepEqual(
+			links.map((link) => link.querySelector('.user-profile-mobile-copy').textContent),
+			['Bookings', 'Favorites', 'My Articles', 'My Network', 'Profile'],
+		);
+		assert.deepEqual(
+			links.filter((link) => link.getAttribute('aria-current') === 'page'),
+			[links[1]],
+		);
+		assert.equal(navigation.style.gridTemplateColumns, 'repeat(5, minmax(0, 1fr))');
+		pass(
+			'actual Favorites page keeps all five ordered destinations, five columns and Favorites as the sole active link',
+		);
+		const style = document.createElement('style');
+		document.head.append(style);
+		for (const width of [1440, 390]) {
+			style.textContent = stylesAt(width);
+			for (const link of links) {
+				const computed = dom.window.getComputedStyle(link);
+				assert.equal(computed.whiteSpace, width === 390 ? 'normal' : 'nowrap');
+				assert.equal(computed.minHeight, '44px');
+				assert.equal(computed.fontSize, width === 390 ? '12px' : '14px');
+				assert.equal(computed.overflowWrap, width === 390 ? 'anywhere' : '');
+			}
+			assert.equal(dom.window.getComputedStyle(navigation).display, width === 390 ? 'grid' : 'flex');
+			assert.equal(document.querySelector('.user-favorites-count').textContent, '2 saved programs');
+			assert.deepEqual(
+				[...document.querySelectorAll('.saved-program-card h2')].map((heading) => heading.textContent),
+				programs.map((program) => program.programName),
+			);
+			assert.equal(reads, 1);
+			pass(
+				width +
+					'px applicable CSS: wrapping cascade, unchanged font/44px targets/navigation mode and two saved cards/count',
+			);
+		}
+		// No offset/client/bounding-box assertions: actual 390px collision clearance requires Human QA.
+	} finally {
+		if (root) await require('react-dom/test-utils').act(async () => root.unmount());
+		dom.window.close();
+		globals.forEach((name, index) =>
+			previous[index] ? Object.defineProperty(global, name, previous[index]) : delete global[name],
+		);
+	}
+}
 function typecheck() {
 	const configPath = path.join(__dirname, '../tsconfig.json');
 	const { config } = ts.readConfigFile(configPath, ts.sys.readFile);
@@ -656,6 +800,7 @@ async function integration({ i18n, resources }) {
 	if (process.argv.includes('--typecheck')) typecheck();
 	else {
 		const context = await staticChecks();
+		await navigationChecks(context);
 		if (!process.argv.includes('--static')) await integration(context);
 	}
 	output(checks + ' Favorites checks passed.');
