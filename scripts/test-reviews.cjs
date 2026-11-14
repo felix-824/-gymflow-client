@@ -97,6 +97,44 @@ function unit() {
 			Object.keys(resources.en.common.Reviews).sort(),
 		);
 	pass('matching EN/KR/RU Reviews keys and valid JSON');
+	const bookingStyles = require('postcss').parse(
+		require('sass').renderSync({
+			file: path.join(__dirname, '../scss/pc/mypage/myBookings.scss'),
+		}).css,
+	);
+	const reviewPlacements = [];
+	bookingStyles.walkRules('#my-bookings-page .my-bookings-review', (rule) => {
+		rule.walkDecls('grid-column', (declaration) => reviewPlacements.push(declaration));
+	});
+	assert.equal(reviewPlacements.length, 1);
+	const placement = reviewPlacements[0],
+		mobile = placement.parent.parent;
+	assert.match(placement.value, /^1\s*\/\s*-1$/);
+	assert.equal(mobile.type, 'atrule');
+	assert.equal(mobile.name, 'media');
+	assert.equal(mobile.params, '(max-width: 767px)');
+	assert.equal(mobile.parent, bookingStyles);
+	pass('mobile booking review spans both columns only inside the existing 767px breakpoint');
+	for (const [selector, property, value] of [
+		['#my-bookings-page .my-bookings-card', 'grid-template-columns', '220px minmax(0, 1fr)'],
+		['#my-bookings-page .my-bookings-info', 'display', 'flex'],
+	]) {
+		const desktop = bookingStyles.nodes.find((node) => node.type === 'rule' && node.selector === selector);
+		assert.ok(desktop);
+		assert.ok(
+			desktop.nodes.some(
+				(node) => node.prop === property && node.value.replace(/\s/g, '') === value.replace(/\s/g, ''),
+			),
+		);
+	}
+	pass('desktop booking grid and information layout remain unchanged');
+	const bookingSource = fs.readFileSync(path.join(__dirname, '../libs/components/mypage/MyBookings.tsx'), 'utf8');
+	const reviewMarkup = bookingSource.match(/<div className="my-bookings-review">([\s\S]*?)<\/div>/)?.[1];
+	assert.ok(reviewMarkup);
+	assert.equal(resources.en.common.Reviews['Leave Review'], 'Leave Review');
+	assert.match(reviewMarkup, /<Link\b[\s\S]*?\{t\('Reviews\.Leave Review'\)\}<\/Link>/);
+	assert.match(reviewMarkup, /<span>\{t\('Reviews\.Review submitted'\)\}<\/span>/);
+	pass('booking review retains the Leave Review label and non-action submitted markup');
 }
 async function integration() {
 	const originalLog = console.log;
