@@ -41,6 +41,15 @@ type EditorProps = { memberId: string } & (
 	| { mode: 'edit'; article: OwnedArticle; reloadArticle: () => Promise<OwnedArticle | null> }
 );
 
+const hasDraftStory = (html: string): boolean => {
+	const draft = document.createElement('template');
+	draft.innerHTML = html;
+	return (
+		Boolean(draft.content.textContent?.replace(/[\s\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/gu, '')) ||
+		Boolean(draft.content.querySelector('img, hr, table, [data-task]'))
+	);
+};
+
 const TuiEditor = (props: EditorProps) => {
 	const { memberId } = props;
 	const editing = props.mode === 'edit';
@@ -166,7 +175,8 @@ const TuiEditor = (props: EditorProps) => {
 			const dirty =
 				title !== initial.current.title ||
 				cover !== initial.current.cover ||
-				readStory() !== initial.current.story ||
+				(editing ? readStory() !== initial.current.story : hasDraftStory(readStory())) ||
+				(!editing && category !== BoardArticleCategory.FREE) ||
 				Boolean(uploadTask.current);
 			if (dirty && !(await sweetConfirmAlert(t('Edit article.Discard changes')))) return;
 			if (currentRequest(requestEpoch) && !submitLock.current && !reloadLock.current) await router.push(articleHref);
@@ -591,20 +601,14 @@ const TuiEditor = (props: EditorProps) => {
 					{t(editing ? 'Edit article.Save note' : 'Write article.Publish note')}
 				</p>
 				<div className="write-publish-actions">
-					{editing ? (
-						<button
-							type="button"
-							className="write-cancel"
-							disabled={publishing || reloading || confirmed.current || pendingPublication.current}
-							onClick={() => void cancel()}
-						>
-							{t('Write article.Cancel')}
-						</button>
-					) : (
-						<Link href="/community" className="write-cancel">
-							{t('Write article.Cancel')}
-						</Link>
-					)}
+					<button
+						type="button"
+						className="write-cancel"
+						disabled={publishing || reloading || confirmed.current || pendingPublication.current}
+						onClick={() => void cancel()}
+					>
+						{t('Write article.Cancel')}
+					</button>
 					<button
 						type="submit"
 						className="write-publish"

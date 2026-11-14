@@ -96,8 +96,12 @@ check('counter measures submitted code points including formatting', () =>
 	const state = {
 		html: '',
 		mutations: [],
+		mutationDocuments: [],
 		uploads: [],
 		navigation: [],
+		confirmations: [],
+		confirm: false,
+		submissions: 0,
 		success: [],
 		uploadResult: null,
 		mutationResult: null,
@@ -157,6 +161,7 @@ check('counter measures submitted code points including formatting', () =>
 			useReactiveVar: (variable) => variable(),
 			useMutation: (document) => [
 				async (request) => {
+					state.mutationDocuments.push(document);
 					assert.equal(document, 'CREATE_BOARD_ARTICLE', 'Write Article must only create');
 					state.mutations.push(request);
 					return state.mutationResult
@@ -180,7 +185,13 @@ check('counter measures submitted code points including formatting', () =>
 		},
 		'../../config': { ...load('libs/config.ts'), REACT_APP_API_URL: 'http://localhost:3007' },
 		'../../article-html': { sanitizeArticleHtml: (html) => html, articleHtmlPlugin: () => ({}) },
-		'../../sweetAlert': { sweetTopSmallSuccessAlert: async (message) => state.success.push(message) },
+		'../../sweetAlert': {
+			sweetTopSmallSuccessAlert: async (message) => state.success.push(message),
+			sweetConfirmAlert: async (message) => {
+				state.confirmations.push(message);
+				return state.confirm;
+			},
+		},
 		axios: {
 			post: async (url, data, config) => {
 				state.uploads.push({ url, data, config });
@@ -203,14 +214,19 @@ check('counter measures submitted code points including formatting', () =>
 		if (root) await act(async () => root.unmount());
 		state.html = '';
 		state.mutations = [];
+		state.mutationDocuments = [];
 		state.uploads = [];
 		state.navigation = [];
+		state.confirmations = [];
+		state.confirm = false;
+		state.submissions = 0;
 		state.success = [];
 		state.mutationResult = null;
 		state.uploadResult = null;
 		state.navigationFailure = false;
 		root = createRoot(rootElement);
 		await act(async () => root.render(React.createElement(Component, { memberId: user._id })));
+		document.querySelector('form')?.addEventListener('submit', () => state.submissions++);
 	}
 	async function rerender(Component = Page) {
 		await act(async () => root.render(React.createElement(Component, { memberId: user._id })));
@@ -227,6 +243,22 @@ check('counter measures submitted code points including formatting', () =>
 			Simulate.submit(document.querySelector('form'));
 			await tick();
 		});
+	}
+	async function cancel() {
+		await act(async () => {
+			document.querySelector('.write-cancel').click();
+			await tick();
+		});
+	}
+	function assertCancelIsolation(expectedUploads = 0) {
+		assert.equal(state.submissions, 0);
+		assert.equal(state.mutationDocuments.length, 0);
+		assert.equal(state.mutations.length, 0);
+		assert.equal(state.uploads.length, expectedUploads);
+		assert.equal(state.success.length, 0);
+		assert.equal(document.querySelector('#write-title-error').textContent, '');
+		assert.equal(document.querySelector('#write-story-error').textContent, '');
+		assert.equal(document.querySelector('#write-title').getAttribute('aria-invalid'), 'false');
 	}
 	async function upload(file = new dom.window.File(['png'], 'photo.png', { type: 'image/png' })) {
 		await act(async () => {
@@ -271,6 +303,107 @@ check('counter measures submitted code points including formatting', () =>
 		assert(!document.querySelector('[data-author]'));
 	});
 	authError = '';
+	for (const html of ['', '<p><br></p>', '<p></p>', '<div><br></div>', '<p>&nbsp;&#x200B; </p>']) {
+		await mount();
+		// The native editor can serialize an untouched empty story after initialization.
+		state.html = html;
+		await cancel();
+		check('clean native Cancel ignores empty editor serialization ' + JSON.stringify(html), () => {
+			assert.equal(document.querySelector('.write-cancel').tagName, 'BUTTON');
+			assert.equal(document.querySelector('.write-cancel').type, 'button');
+			assert.deepEqual(state.confirmations, []);
+			assert.deepEqual(state.navigation, ['/community']);
+			assertCancelIsolation();
+		});
+	}
+	await mount();
+	await title('QA draft');
+	await cancel();
+	check('dirty title Cancel can keep the unpublished draft without validation', () => {
+		assert.deepEqual(state.confirmations, [dictionary['Edit article']['Discard changes']]);
+		assert.deepEqual(state.navigation, []);
+		assert.equal(document.querySelector('#write-title').value, 'QA draft');
+		assertCancelIsolation();
+	});
+	state.confirm = true;
+	await cancel();
+	check('confirmed dirty title discard only navigates to Community', () => {
+		assert.equal(state.confirmations.length, 2);
+		assert.deepEqual(state.navigation, ['/community']);
+		assertCancelIsolation();
+	});
+	await mount();
+	await title('QA draft');
+	await title('');
+	await cancel();
+	check('restoring the initial title makes that draft dimension clean', () => {
+		assert.deepEqual(state.confirmations, []);
+		assert.deepEqual(state.navigation, ['/community']);
+		assertCancelIsolation();
+	});
+	for (const html of [
+		'<p>Unpublished training story.</p>',
+		'<p><img src="uploads/article/fixture.png"></p>',
+		'<hr>',
+		'<table><tbody><tr><td></td></tr></tbody></table>',
+	]) {
+		await mount();
+		await story(html);
+		await cancel();
+		check('story text or meaningful non-text content protects the draft ' + html, () => {
+			assert.equal(state.confirmations.length, 1);
+			assert.deepEqual(state.navigation, []);
+			assert.equal(state.html, html);
+			assertCancelIsolation();
+		});
+		state.confirm = true;
+		await cancel();
+		check('confirmed story discard only navigates ' + html, () => {
+			assert.deepEqual(state.navigation, ['/community']);
+			assertCancelIsolation();
+		});
+	}
+	await mount();
+	await story('<p>Temporary story.</p>');
+	await story('<p><br></p>');
+	await cancel();
+	check('clearing the story back to semantic emptiness is clean', () => {
+		assert.deepEqual(state.confirmations, []);
+		assert.deepEqual(state.navigation, ['/community']);
+		assertCancelIsolation();
+	});
+	await mount();
+	await act(async () => Simulate.change(document.querySelector('input[value="TIP"]')));
+	await cancel();
+	check('changing create category requests discard and preserves the selection', () => {
+		assert.equal(state.confirmations.length, 1);
+		assert.deepEqual(state.navigation, []);
+		assert(document.querySelector('input[value="TIP"]').checked);
+		assertCancelIsolation();
+	});
+	await act(async () => Simulate.change(document.querySelector('input[value="FREE"]')));
+	await cancel();
+	check('restoring the original Free category makes that dimension clean', () => {
+		assert.equal(state.confirmations.length, 1);
+		assert.deepEqual(state.navigation, ['/community']);
+		assertCancelIsolation();
+	});
+	await mount();
+	await upload();
+	await cancel();
+	check('existing mocked cover state requests discard without any new upload', () => {
+		assert.equal(state.confirmations.length, 1);
+		assert.deepEqual(state.navigation, []);
+		assert(document.querySelector('.write-cover img'));
+		assertCancelIsolation(1);
+	});
+	await act(async () => Simulate.click(document.querySelector('[aria-label="Remove cover image"]')));
+	await cancel();
+	check('removing the mock cover restores the clean cover state', () => {
+		assert.equal(state.confirmations.length, 1);
+		assert.deepEqual(state.navigation, ['/community']);
+		assertCancelIsolation(1);
+	});
 	await mount();
 	await submit();
 	check('invalid submission focuses title and does not mutate', () => {
