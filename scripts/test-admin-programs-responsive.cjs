@@ -226,6 +226,7 @@ async function main() {
 			'../../../libs/sweetAlert': {
 				confirmationDialogLabels: locale => load('public/locales/' + (locale || 'en') + '/dialogs.json'),
 				sweetConfirmAlert: async (message, controls) => {
+					assert.equal(document.querySelector('.MuiMenu-root'), null, 'Menu portal must be removed before confirmation');
 					confirmations.push(message);
 					confirmationControls.push(controls);
 					return allow;
@@ -403,15 +404,15 @@ async function main() {
 			assert(byText('[role="menuitem"]', 'Paused'));
 			assert(byText('[role="menuitem"]', 'Delete'));
 			allow = false;
+			const confirmationsBefore = confirmations.length;
 			click(byText('[role="menuitem"]', 'Paused'));
-			await tick();
+			// A second option click during Fade exit must not replace or duplicate the queued action.
+			click(byText('[role="menuitem"]', 'Delete'));
+			await wait(() => confirmations.length === confirmationsBefore + 1 && !document.querySelector('.MuiMenu-root'));
 			assert.equal(mutations.length, 0);
-			flushSync(() =>
-				document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
-			);
-			await wait(() => !document.querySelector('[role="menu"]'));
+			assert.equal(button.getAttribute('aria-expanded'), 'false');
 		}
-		pass('status menu remains accessible in every branch; cancelling existing confirmation issues no mutation');
+		pass('1440/768/390 status menu portal is removed before confirmation; Cancel needs no second Escape and sends no mutation');
 		allow = true;
 		const firstId = programs[0]._id;
 		click(document.querySelector('.program-control'));
@@ -494,16 +495,16 @@ async function main() {
 				click(byText('[role="menuitem"]', labels.statuses.PAUSED));
 			};
 			allow = false;
+			const confirmationsBefore = confirmations.length;
 			await choosePaused();
-			await tick();
+			await wait(() => confirmations.length === confirmationsBefore + 1 && !document.querySelector('.MuiMenu-root'));
 			assert.equal(mutations.length, before);
 			assert.equal(confirmations.at(-1), labels.confirmStatusChange);
 			assert.deepEqual(confirmationControls.at(-1), controls);
-			flushSync(() => document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
-			await wait(() => !document.querySelector('[role="menu"]'));
 			allow = true;
 			await choosePaused();
-			await wait(() => loaded() && mutations.length === before + 1 && !document.querySelector('[role="menu"]'));
+			await wait(() => loaded() && mutations.length === before + 1 &&
+				document.querySelector('.program-control')?.textContent === labels.statuses.PAUSED && !document.querySelector('[role="menu"]'));
 			assert.deepEqual(mutations.at(-1), { name: 'UpdateProgramByAdmin', input: { _id: id, programStatus: 'PAUSED', expectedRevision: 7 } });
 			assert.equal(confirmations.at(-1), labels.confirmStatusChange);
 			assert.deepEqual(confirmationControls.at(-1), controls);

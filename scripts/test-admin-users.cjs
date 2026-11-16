@@ -110,6 +110,7 @@ async function main() {
 		click(byText('[role="option"]', '20')); await wait(() => ready() && requests.at(-1).limit === 20); assert.equal(requests.at(-1).page, 1);
 		pass('next page uses one-based query paging; all existing page sizes remain and size changes reset to page one');
 		click(document.getElementById('admin-member-type')); await wait(() => document.querySelector('[role="listbox"]'));
+		assert.deepEqual([...document.querySelectorAll('[role="option"]')].map(node => node.textContent.trim()), ['All types', 'USER', 'TRAINER', 'ADMIN']);
 		click(byText('[role="option"]', 'TRAINER')); await wait(() => ready() && requests.at(-1).search.memberType === 'TRAINER');
 		input(' trainer_1 '); submit(); await wait(() => ready() && requests.at(-1).search.text === 'trainer_1'); assert.equal(requests.at(-1).page, 1);
 		click(byText('[role="tab"]', 'Blocked')); await wait(() => ready() && requests.at(-1).search.memberStatus === 'BLOCK');
@@ -134,13 +135,30 @@ async function main() {
 		click(byText('[role="menuitem"]', 'BLOCK')); await wait(() => ready() && document.querySelector('button[id$="memberStatus"]')?.textContent.includes('BLOCK') && !document.querySelector('[role="menu"]'));
 		assert.deepEqual(mutations.at(-1), { _id: members[0]._id, memberStatus: 'BLOCK' }); assert.equal(failures.length, 0);
 		pass('mobile state menu uses the original moderation mutation and refreshes the authoritative list');
-		for (width of [1440, 768]) {
-			render(); await tick(); click(document.querySelector('button[id$="memberType"]')); await wait(() => document.querySelector('[role="menu"]'));
-			assert(byText('[role="menuitem"]', 'USER')); assert(byText('[role="menuitem"]', 'TRAINER'));
-			flushSync(() => document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
-			await wait(() => !document.querySelector('[role="menu"]'));
+		for (width of [1440, 768, 390]) {
+			render(); await tick();
+			const before = mutations.length;
+			for (const [index, expected] of [[3, ['ADMIN']], [1, ['USER', 'ADMIN']], [0, ['USER']]]) {
+				const button = document.getElementById('member-' + members[index]._id + '-memberType');
+				button.focus(); click(button); await wait(() => document.querySelector('[role="menu"]'));
+				assert.deepEqual([...document.querySelectorAll('[role="menuitem"]')].map(node => node.textContent.trim()), expected);
+				flushSync(() => document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+				await wait(() => !document.querySelector('[role="menu"]'));
+				assert.equal(document.activeElement, button);
+				assert.equal(button.getAttribute('aria-expanded'), 'false');
+			}
+			assert.equal(mutations.length, before);
+			pass(width + 'px exact USER/TRAINER/ADMIN destination matrix, Escape/focus return, zero inspection mutations');
 		}
-		pass('desktop/tablet retain all existing Admin role choices and keyboard-dismissable action menus');
+		for (const [index, memberType] of [[1, 'USER'], [4, 'ADMIN'], [0, 'USER']]) {
+			const before = mutations.length;
+			click(document.getElementById('member-' + members[index]._id + '-memberType'));
+			await wait(() => document.querySelector('[role="menu"]'));
+			click(byText('[role="menuitem"]', memberType));
+			await wait(() => ready() && mutations.length === before + 1 && !document.querySelector('[role="menu"]'));
+			assert.deepEqual(mutations.at(-1), { _id: members[index]._id, memberType });
+		}
+		pass('supported TRAINER-to-USER/ADMIN and ADMIN-to-USER preserve exact role mutation payloads');
 		for (const locale of ['kr', 'ru']) { router.locale = locale; render(); await tick(); const labels = load('public/locales/' + locale + '/admin-users.json'); assert.equal(document.querySelector('h1').textContent, labels.title); assert.equal(document.querySelector('summary').textContent, labels.details); }
 		pass('KR/RU headings, details, filter/action labels and pagination render through the new namespace');
 		router.locale = 'en'; width = 390; hold = true; render(); input('held'); submit(); await wait(() => pendingQuery); assert(document.querySelector('[role="status"]'));

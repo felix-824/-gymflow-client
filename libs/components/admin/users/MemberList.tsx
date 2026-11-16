@@ -90,9 +90,7 @@ const MemberControl = ({
 	const id = 'member-' + member._id + '-' + field;
 	const label = role ? labels.roles[member.memberType] : labels.statuses[member.memberStatus];
 	const choices = role
-		? Object.values(MemberType).filter(
-				(type) => type !== member.memberType && !(member.memberType === MemberType.USER && type === MemberType.TRAINER),
-		  )
+		? Object.values(MemberType).filter((type) => type !== member.memberType && type !== MemberType.TRAINER)
 		: Object.values(MemberStatus).filter((status) => status !== member.memberStatus);
 	return (
 		<>

@@ -29,6 +29,7 @@ interface ProgramPanelListType {
 	anchorEl: any;
 	menuIconClickHandler: any;
 	menuIconCloseHandler: any;
+	statusMenuExitedHandler: (programId: string) => void;
 	updateProgramHandler: any;
 	removeProgramHandler: any;
 	busy?: boolean;
@@ -133,6 +134,7 @@ const ProgramControl = ({
 				open={open}
 				onClose={controls.menuIconCloseHandler}
 				TransitionComponent={Fade}
+				TransitionProps={{ onExited: () => controls.statusMenuExitedHandler(program._id) }}
 				MenuListProps={{ id: id + '-menu', 'aria-labelledby': id }}
 			>
 				{Object.values(ProgramStatus)

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import { adminProgramsLabels } from '../../../libs/admin-programs-labels';
 import type { NextPage } from 'next';
@@ -24,6 +24,8 @@ const AdminPrograms: NextPage = ({ initialInquiry, ...props }: any) => {
 	feedbackLocale.current = router.locale;
 	const labels = adminProgramsLabels(router.locale);
 	const [anchorEl, setAnchorEl] = useState<[] | HTMLElement[]>([]);
+	const pendingStatusAction = useRef<{ input: ProgramUpdate; started: boolean } | null>(null);
+	const [exitedStatusAction, setExitedStatusAction] = useState<ProgramUpdate | null>(null);
 	const [programsInquiry, setProgramsInquiry] = useState<AllProgramsInquiry>(initialInquiry);
 	const [programs, setPrograms] = useState<Program[]>([]);
 	const [programsTotal, setProgramsTotal] = useState<number>(0);
@@ -57,6 +59,32 @@ const AdminPrograms: NextPage = ({ initialInquiry, ...props }: any) => {
 	});
 
 	/** LIFECYCLES **/
+	useEffect(() => {
+		const action = pendingStatusAction.current;
+		if (!exitedStatusAction || action?.input !== exitedStatusAction || action.started) return;
+		action.started = true;
+		// The exit callback schedules this effect after MUI commits removal of its modal portal.
+		void (async () => {
+			try {
+				if (!(await sweetConfirmAlert(labels.confirmStatusChange, confirmationDialogLabels(router.locale)))) return;
+				await updateProgramByAdmin({ variables: { input: action.input } });
+				await getAllProgramsByAdminRefetch({ input: programsInquiry });
+			} catch (err: any) {
+				void getAllProgramsByAdminRefetch({ input: programsInquiry });
+				sweetErrorHandling({ message: confirmationDialogLabels(feedbackLocale.current)['Request error'] }).then();
+			} finally {
+				pendingStatusAction.current = null;
+				setExitedStatusAction(null);
+			}
+		})();
+	}, [
+		exitedStatusAction,
+		labels.confirmStatusChange,
+		router.locale,
+		updateProgramByAdmin,
+		getAllProgramsByAdminRefetch,
+		programsInquiry,
+	]);
 
 	/** HANDLERS **/
 	const changePageHandler = async (event: unknown, newPage: number) => {
@@ -68,6 +96,7 @@ const AdminPrograms: NextPage = ({ initialInquiry, ...props }: any) => {
 	};
 
 	const menuIconClickHandler = (e: any, index: number) => {
+		if (pendingStatusAction.current) return;
 		const tempAnchor = anchorEl.slice();
 		tempAnchor[index] = e.currentTarget;
 		setAnchorEl(tempAnchor);
@@ -130,23 +159,15 @@ const AdminPrograms: NextPage = ({ initialInquiry, ...props }: any) => {
 		}
 	};
 
-	const updateProgramHandler = async (updateData: ProgramUpdate) => {
-		if (updating || removing) return;
-		try {
-			console.log('+updateData: ', updateData);
-			if (!(await sweetConfirmAlert(labels.confirmStatusChange, confirmationDialogLabels(router.locale)))) return;
-			await updateProgramByAdmin({
-				variables: {
-					input: updateData,
-				},
-			});
-			menuIconCloseHandler();
-			await getAllProgramsByAdminRefetch({ input: programsInquiry });
-		} catch (err: any) {
-			menuIconCloseHandler();
-			void getAllProgramsByAdminRefetch({ input: programsInquiry });
-			sweetErrorHandling({ message: confirmationDialogLabels(feedbackLocale.current)['Request error'] }).then();
-		}
+	const updateProgramHandler = (updateData: ProgramUpdate) => {
+		if (updating || removing || pendingStatusAction.current) return;
+		pendingStatusAction.current = { input: { ...updateData }, started: false };
+		menuIconCloseHandler();
+	};
+
+	const statusMenuExitedHandler = (programId: string) => {
+		const action = pendingStatusAction.current;
+		if (action?.input._id === programId && !action.started) setExitedStatusAction(action.input);
 	};
 
 	return (
@@ -188,6 +209,7 @@ const AdminPrograms: NextPage = ({ initialInquiry, ...props }: any) => {
 					anchorEl={anchorEl}
 					menuIconClickHandler={menuIconClickHandler}
 					menuIconCloseHandler={menuIconCloseHandler}
+					statusMenuExitedHandler={statusMenuExitedHandler}
 					updateProgramHandler={updateProgramHandler}
 					removeProgramHandler={removeProgramHandler}
 					feedback={
