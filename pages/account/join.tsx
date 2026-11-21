@@ -1,11 +1,9 @@
 import React, { FormEvent, useRef, useState } from 'react';
 import { NextPage } from 'next';
-import Link from 'next/link';
+import Image from 'next/image';
 import { useRouter } from 'next/router';
 import { Button, CircularProgress, IconButton } from '@mui/material';
-import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
 import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded';
-import AlternateEmailRoundedIcon from '@mui/icons-material/AlternateEmailRounded';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import PhoneOutlinedIcon from '@mui/icons-material/PhoneOutlined';
 import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
@@ -19,13 +17,14 @@ import { accountAuthErrorMessage, roleAuthDestination } from '../../libs/auth-fo
 import { userVar } from '../../apollo/store';
 
 export const getStaticProps = async ({ locale }: any) => ({
-	props: { ...(await serverSideTranslations(locale, ['common', 'auth-errors'])) },
+	props: { ...(await serverSideTranslations(locale, ['common', 'auth-errors', 'auth-ui'])) },
 });
 
 const Join: NextPage = () => {
 	const router = useRouter();
 	const { t } = useTranslation('common');
 	const { t: authErrorT } = useTranslation('auth-errors');
+	const { t: uiT } = useTranslation('auth-ui');
 	const [input, setInput] = useState({ nick: '', password: '', confirmPassword: '', phone: '' });
 	const [loginView, setLoginView] = useState(true);
 	const [submitting, setSubmitting] = useState(false);
@@ -66,10 +65,12 @@ const Join: NextPage = () => {
 			else await signUp(input.nick, input.password, input.phone, { handleErrorLocally: true });
 			await router.push(roleAuthDestination(router.query.referrer, userVar()));
 		} catch (err: unknown) {
-			setError(accountAuthErrorMessage(err, t('Auth.Connection error'), t('Auth.Auth error'), {
-				credentials: authErrorT('Invalid credentials'),
-				duplicate: authErrorT('Duplicate registration'),
-			}));
+			setError(
+				accountAuthErrorMessage(err, t('Auth.Connection error'), t('Auth.Auth error'), {
+					credentials: authErrorT('Invalid credentials'),
+					duplicate: authErrorT('Duplicate registration'),
+				}),
+			);
 		} finally {
 			writeLock.current = false;
 			setSubmitting(false);
@@ -95,7 +96,9 @@ const Join: NextPage = () => {
 					minLength={5}
 					maxLength={12}
 					placeholder={
-						loginView ? '••••••••' : t(name === 'password' ? 'Auth.Create password' : 'Auth.Repeat password')
+						loginView
+							? uiT('Password placeholder')
+							: t(name === 'password' ? 'Auth.Create password' : 'Auth.Repeat password')
 					}
 					disabled={submitting}
 					aria-invalid={name === 'confirmPassword' && mismatch}
@@ -120,46 +123,10 @@ const Join: NextPage = () => {
 
 	return (
 		<div className="auth-page">
-			<header className="auth-header">
-				<div className="auth-header-inner">
-					<Link passHref href="/" className="auth-mobile-back" aria-label={t('Auth.Back to main')}>
-						<ArrowBackRoundedIcon />
-					</Link>
-					<Link passHref href="/" className="auth-brand" aria-label={t('Program navigation.GymFlow home')}>
-						Gym<span>Flow</span>
-					</Link>
-					<div className="auth-header-actions">
-						<Link passHref href="/" className="auth-desktop-back">
-							<ArrowBackRoundedIcon />
-							{t('Auth.Back to main')}
-						</Link>
-						<span className="auth-account-mark" aria-hidden="true">
-							<PersonOutlineRoundedIcon />
-						</span>
-					</div>
-				</div>
-			</header>
 			<div className="auth-content">
 				<div className="auth-composition">
-					<aside className="auth-editorial">
-						<img src="/img/auth/desktop-training.jpg" alt={t('Auth.Training photo')} />
-						<span className="auth-discovery">{t('Auth.Fitness discovery')}</span>
-						<div className="auth-editorial-copy">
-							<p className="auth-eyebrow">{t('Auth.Fitness marketplace')}</p>
-							<h2>{t('Auth.Marketplace title')}</h2>
-							<p>{t('Auth.Marketplace copy')}</p>
-						</div>
-					</aside>
 					<section className="auth-form-panel" aria-labelledby="auth-title">
 						<div className="auth-form-inner">
-							<div className="auth-mobile-intro">
-								<img src="/img/auth/mobile-training.jpg" alt="" />
-								<div>
-									<p className="auth-eyebrow">{t('Auth.Fitness marketplace')}</p>
-									<strong>{t(loginView ? 'Auth.Welcome back' : 'Auth.Create Account')}</strong>
-									<p>{t('Auth.Marketplace copy')}</p>
-								</div>
-							</div>
 							<div className="auth-mode-switch" role="group" aria-label={t('Auth.Authentication mode')}>
 								<Button
 									type="button"
@@ -180,16 +147,13 @@ const Join: NextPage = () => {
 							</div>
 							<div className="auth-form-heading">
 								<h1 id="auth-title">{t(loginView ? 'Auth.Welcome back' : 'Auth.Create Account')}</h1>
-								<p>{t(loginView ? 'Auth.Login intro' : 'Auth.Signup intro')}</p>
+								<p>{uiT(loginView ? 'Login intro' : 'Signup intro')}</p>
 							</div>
 							<form onSubmit={submitHandler} aria-busy={submitting} aria-describedby={error ? 'auth-error' : undefined}>
 								<div className="auth-field">
-									<label htmlFor="auth-nick">
-										<AlternateEmailRoundedIcon aria-hidden="true" />
-										{t('Auth.Nickname')}
-									</label>
+									<label htmlFor="auth-nick">{t('Auth.Nickname')}</label>
 									<div className="auth-input-wrap">
-										<AlternateEmailRoundedIcon className="auth-input-icon" aria-hidden="true" />
+										<PersonOutlineRoundedIcon className="auth-input-icon" aria-hidden="true" />
 										<input
 											id="auth-nick"
 											name="nick"
@@ -200,7 +164,7 @@ const Join: NextPage = () => {
 											maxLength={12}
 											autoCapitalize="none"
 											spellCheck={false}
-											placeholder="@nickname"
+											placeholder={uiT('Nickname placeholder')}
 											value={input.nick}
 											onChange={(event) => handleInput('nick', event.target.value)}
 											disabled={submitting}
@@ -211,7 +175,7 @@ const Join: NextPage = () => {
 									<div className="auth-field">
 										<label htmlFor="auth-phone">
 											<PhoneOutlinedIcon aria-hidden="true" />
-											{t('Auth.Phone')}
+											{uiT('Phone Number')}
 										</label>
 										<div className="auth-input-wrap">
 											<PhoneOutlinedIcon className="auth-input-icon" aria-hidden="true" />
@@ -246,20 +210,72 @@ const Join: NextPage = () => {
 									{t(submitting ? 'Auth.Submitting' : loginView ? 'Auth.Log In' : 'Auth.Create Account')}
 								</Button>
 							</form>
+							<div className="auth-provider-divider">
+								<span>{uiT('Continue')}</span>
+							</div>
+							<div
+								className="auth-providers"
+								role="group"
+								aria-label={uiT('Providers')}
+								aria-describedby="auth-provider-status"
+							>
+								<Button type="button" className="auth-provider" disabled>
+									<svg viewBox="0 0 24 24" aria-hidden="true">
+										<path
+											fill="#4285f4"
+											d="M21.6 12.2c0-.7-.1-1.5-.2-2.2H12v4.2h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.8 3-4.4 3-7.5Z"
+										/>
+										<path
+											fill="#34a853"
+											d="M12 22c2.7 0 5-.9 6.6-2.3l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22Z"
+										/>
+										<path fill="#fbbc05" d="M6.4 14.1a6 6 0 0 1 0-4.2V7.3H3.1a10 10 0 0 0 0 9.4Z" />
+										<path
+											fill="#ea4335"
+											d="M12 5.8c1.5 0 2.8.5 3.8 1.5l2.9-2.9A9.6 9.6 0 0 0 12 2a10 10 0 0 0-8.9 5.3l3.3 2.6A6 6 0 0 1 12 5.8Z"
+										/>
+									</svg>
+									Google
+								</Button>
+								<Button type="button" className="auth-provider" disabled>
+									<svg viewBox="0 0 24 24" aria-hidden="true">
+										<rect width="24" height="24" rx="3" fill="#03c75a" />
+										<path fill="#fff" d="M6 6h4l4 6V6h4v12h-4l-4-6v6H6Z" />
+									</svg>
+									Naver
+								</Button>
+							</div>
+							<p id="auth-provider-status" className="auth-provider-status">
+								{uiT('Provider status')}
+							</p>
 							<p className="auth-switch-helper">
 								{t(loginView ? 'Auth.New here' : 'Auth.Already registered')}{' '}
 								<button type="button" disabled={submitting} onClick={() => viewChangeHandler(!loginView)}>
-									{t(loginView ? 'Auth.Create Account' : 'Auth.Log In')}
+									{t(loginView ? 'Auth.Sign Up' : 'Auth.Log In')}
 								</button>
 							</p>
 						</div>
 					</section>
+					<aside className="auth-editorial" aria-labelledby="auth-editorial-title">
+						<Image
+							src="/img/discovery/gyms-interior.webp"
+							alt=""
+							fill
+							sizes="(max-width: 900px) 100vw, 60vw"
+							priority
+						/>
+						<div className="auth-editorial-copy">
+							<p className="auth-editorial-brand">GYMFLOW</p>
+							<h2 id="auth-editorial-title">
+								<span>{uiT('Train')}</span>
+								<span>{uiT('Book')}</span>
+								<span>{uiT('Progress')}</span>
+							</h2>
+							<p className="auth-editorial-description">{uiT('Editorial copy')}</p>
+						</div>
+					</aside>
 				</div>
 			</div>
-			<footer className="auth-footer">
-				<span>© GymFlow</span>
-				<Link href="/help">{t('Auth.Support')}</Link>
-			</footer>
 		</div>
 	);
 };

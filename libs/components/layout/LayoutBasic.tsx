@@ -4,7 +4,7 @@ import useDeviceDetect from '../../hooks/useDeviceDetect';
 import Head from 'next/head';
 import Top from '../Top';
 import Footer from '../Footer';
-import { ProgramsBottomNavigation } from '../program/ProgramsNavigation';
+import { ProgramsBottomNavigation, ProgramsHeader } from '../program/ProgramsNavigation';
 import { Stack, useMediaQuery } from '@mui/material';
 import { createTheme, ThemeProvider, useTheme } from '@mui/material/styles';
 import { useReactiveVar } from '@apollo/client';
@@ -145,9 +145,12 @@ const withLayoutBasic = (Component: any) => {
 				<Head>
 					<title>GymFlow</title>
 					<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-					<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" />
 				</Head>
-				<main className="auth-layout"><Component {...props} /></main>
+				<Stack id={device === 'mobile' ? 'mobile-wrap' : 'pc-wrap'} className="auth-site-layout">
+					<Stack id="top" className="home-top-experience"><ProgramsHeader /></Stack>
+					<main className="auth-layout"><Component {...props} /></main>
+					<Stack id="footer" className="home-footer-shell"><Footer variant="home" /></Stack>
+				</Stack>
 			</ThemeProvider>;
 		}
 		if (trainerSchedule || trainerReservations || trainerDashboard || trainerProfile || trainerPrograms || trainerProgramEditor || trainerGymAccess) {

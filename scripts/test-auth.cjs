@@ -324,12 +324,12 @@ async function integration() {
 			'../../apollo/client': { initializeApollo: () => client },
 			'../../apollo/store': store,
 		});
-		const namespaces = Object.fromEntries(['common', 'auth-errors'].map(namespace => [namespace,
+		const namespaces = Object.fromEntries(['common', 'auth-errors', 'auth-ui'].map(namespace => [namespace,
 			JSON.parse(fs.readFileSync(path.join(__dirname, '../public/locales/en', namespace + '.json'), 'utf8')),
 		]));
 		const resources = namespaces.common;
 		const i18n = require('i18next').createInstance();
-		await i18n.init({ resources: { en: namespaces }, lng: 'en', defaultNS: 'common', ns: ['common', 'auth-errors'], initImmediate: false });
+		await i18n.init({ resources: { en: namespaces }, lng: 'en', defaultNS: 'common', ns: ['common', 'auth-errors', 'auth-ui'], initImmediate: false });
 		const router = {
 			pathname: '/account/join',
 			query: {},
@@ -348,15 +348,16 @@ async function integration() {
 				default: ({ href, children, passHref, ...props }) => React.createElement('a', { ...props, href }, children),
 			},
 			'next/head': noop,
+			'next/image': { __esModule: true, default: ({ fill, priority, ...props }) => React.createElement('img', props) },
 			'next-i18next': { useTranslation: (namespace = 'common') => ({ t: i18n.getFixedT(router.locale, namespace), i18n }) },
 			'next-i18next/serverSideTranslations': { serverSideTranslations: async () => ({}) },
 			'../../libs/auth': auth,
 			'../../../apollo/store': store,
 			'../../apollo/store': store,
 			'../Top': { __esModule: true, default: () => React.createElement('div', { 'data-test': 'legacy-top' }) },
-			'../Footer': { __esModule: true, default: () => React.createElement('div', { 'data-test': 'legacy-footer' }) },
+			'../Footer': { __esModule: true, default: ({ variant }) => React.createElement('footer', { 'data-test': 'shared-footer', 'data-variant': variant }) },
 			'../Chat': noop,
-			'../program/ProgramsNavigation': { ProgramsBottomNavigation: () => null },
+			'../program/ProgramsNavigation': { ProgramsBottomNavigation: () => null, ProgramsHeader: () => React.createElement('header', { 'data-test': 'shared-header' }) },
 		};
 		const Page = loadTs(path.join(__dirname, '../pages/account/join.tsx'), mocks).default;
 		const wrap = () => React.createElement(ApolloProvider, { client }, React.createElement(Page));
@@ -406,11 +407,12 @@ async function integration() {
 			flushSync(() => select('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })));
 		const writes = () => requests.filter((request) => ['Login', 'Signup'].includes(request.operationName));
 		render();
-		assert.ok(document.querySelector('.auth-layout .auth-header'));
-		assert.ok(!document.querySelector('[data-test="legacy-top"], [data-test="legacy-footer"]'));
+		assert.ok(document.querySelector('.auth-site-layout [data-test="shared-header"]'));
+		assert.equal(document.querySelector('[data-test="shared-footer"]').getAttribute('data-variant'), 'home');
+		assert.ok(!document.querySelector('.auth-header, .auth-footer, [data-test="legacy-top"]'));
 		assert.equal(document.querySelectorAll('form').length, 1);
 		assert.ok(!document.body.textContent.includes('LOGIN MOBILE'));
-		pass('auth route uses the dedicated shell and one form without legacy navbar/footer or placeholder');
+		pass('auth route reuses the shared GymFlow header and approved Home footer with one form');
 		for (const [width, userAgent] of [
 			[1440, 'Desktop'],
 			[390, 'Desktop'],
