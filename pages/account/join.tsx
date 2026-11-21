@@ -41,9 +41,11 @@ const Join: NextPage = () => {
 	const [visible, setVisible] = useState({ password: false, confirmPassword: false });
 	const writeLock = useRef(false);
 	const confirmInput = useRef<HTMLInputElement>(null);
+	const dismissedGoogleOnboarding = useRef(false);
 	const oauth = router.query.oauth;
 	useEffect(() => {
 		if (!router.isReady || !['success', 'onboarding', 'error'].includes(String(oauth))) return;
+		if (oauth === 'onboarding' && dismissedGoogleOnboarding.current) return;
 		let active = true;
 		setGoogleChecking(true);
 		void (async () => {
@@ -51,7 +53,7 @@ const Join: NextPage = () => {
 				if (oauth === 'error') throw new Error('Google sign-in failed');
 				if (oauth === 'onboarding') {
 					await googleAccountRequest('onboarding');
-					if (active) { setGoogleOnboarding(true); setLoginView(false); setError(''); }
+					if (active && !dismissedGoogleOnboarding.current) { setGoogleOnboarding(true); setLoginView(false); setError(''); }
 				} else {
 					await completeGoogleLogin();
 					if (active) await router.replace(roleAuthDestination(router.query.referrer, userVar()));
@@ -64,6 +66,7 @@ const Join: NextPage = () => {
 	const authBusy = submitting || googleChecking;
 	const startGoogle = async () => {
 		if (writeLock.current || authBusy) return;
+		dismissedGoogleOnboarding.current = true;
 		writeLock.current = true;
 		setSubmitting(true);
 		setError('');
@@ -80,6 +83,7 @@ const Join: NextPage = () => {
 	const viewChangeHandler = (nextLoginView: boolean) => {
 		if (writeLock.current || googleChecking) return;
 		if (googleOnboarding) {
+			dismissedGoogleOnboarding.current = true;
 			setGoogleOnboarding(false);
 			void router.replace({ pathname: '/account/join', query: { referrer: router.query.referrer ?? '/' } }, undefined, { shallow: true });
 		}

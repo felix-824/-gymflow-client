@@ -178,7 +178,8 @@ async function ui() {
 	for (const key of ['Complete title', 'Complete intro', 'Complete action']) delete staleAuthUi[key];
 	await i18n.init({ lng: 'en', resources: { en: { ...namespaces, 'auth-ui': staleAuthUi } }, initImmediate: false });
 	const translations = Object.fromEntries(Object.keys(namespaces).map((ns) => [ns, { t: i18n.getFixedT('en', ns) }]));
-	const router = { isReady: true, locale: 'en', query: {}, replace: async () => true, push: async () => true };
+	let router = { isReady: true, locale: 'en', query: { referrer: '/mypage?category=myProfile' }, replace: async () => true, push: async () => true };
+	const googleStarts = [], onboardingRequests = [];
 	let started = '',
 		submitted;
 	const Page = load(
@@ -192,6 +193,7 @@ async function ui() {
 			'../../libs/auth': {
 				beginGoogleLogin: async (value) => {
 					started = value;
+					googleStarts.push(value);
 				},
 				completeGoogleLogin: async () => {},
 				logIn: async () => {},
@@ -203,6 +205,7 @@ async function ui() {
 						submitted = input;
 						throw { code: 'GOOGLE_PHONE_TAKEN' };
 					}
+					onboardingRequests.push(action);
 					return { pending: true };
 				},
 				googleCompletionError: (error) => error.code,
@@ -232,6 +235,17 @@ async function ui() {
 	flushSync(() => providers[0].click());
 	await new Promise((resolve) => setTimeout(resolve, 10));
 	assert.equal(new URL(started).pathname, '/auth/google');
+	assert.equal(new URL(started).searchParams.get('referrer'), '/mypage?category=myProfile');
+	assert.equal(googleStarts.length, 1);
+	assert.equal(document.querySelector('.auth-mode-switch button').getAttribute('aria-pressed'), 'true');
+	flushSync(() => document.querySelectorAll('.auth-mode-switch button')[1].click());
+	assert.equal(document.querySelectorAll('form input').length, 4);
+	flushSync(() => document.querySelector('.auth-provider').click());
+	await new Promise(resolve => setTimeout(resolve, 10));
+	assert.equal(googleStarts.length, 2);
+	assert.equal(document.querySelectorAll('.auth-mode-switch button')[1].getAttribute('aria-pressed'), 'true');
+	assert.equal(new URL(googleStarts[1]).pathname, '/auth/google');
+	pass('Google starts the same backend OAuth flow from both Log In and Sign Up without switching tabs');
 	pass('approved login fields remain; Google starts OAuth and only Naver is coming soon');
 	root.unmount();
 	router.query = { oauth: 'onboarding' };
@@ -252,6 +266,21 @@ async function ui() {
 	providers = [...document.querySelectorAll('.auth-provider')];
 	assert.equal(providers[1].disabled, true);
 	pass('Google completion reuses the form with nickname/phone only and localized collision recovery');
+	const requestsBeforeLeavingCompletion = onboardingRequests.length;
+	flushSync(() => document.querySelector('.auth-mode-switch button').click());
+	// Next can publish a new router context before its shallow callback-query removal settles.
+	router = { ...router };
+	await render();
+	assert.equal(document.querySelector('.auth-mode-switch button').getAttribute('aria-pressed'), 'true');
+	assert.equal(onboardingRequests.length, requestsBeforeLeavingCompletion);
+	assert.equal(document.getElementById('auth-title').textContent, namespaces.common.Auth['Welcome back']);
+	const startsBeforeLoginClick = googleStarts.length;
+	flushSync(() => document.querySelector('.auth-provider').click());
+	await new Promise(resolve => setTimeout(resolve, 10));
+	assert.equal(googleStarts.length, startsBeforeLoginClick + 1);
+	assert.equal(document.querySelector('.auth-mode-switch button').getAttribute('aria-pressed'), 'true');
+	assert.equal(document.querySelectorAll('.auth-provider')[1].disabled, true);
+	pass('returning from Google completion to Log In cannot replay the callback or swallow a Google click');
 	root.unmount();
 	for (const locale of ['en', 'kr', 'ru']) {
 		const data = JSON.parse(fs.readFileSync(path.join(__dirname, '../public/locales', locale, 'auth-ui.json'), 'utf8'));
