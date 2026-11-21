@@ -1,4 +1,4 @@
-import React, { FormEvent, useEffect, useRef, useState } from 'react';
+import React, { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { NextPage } from 'next';
 import Image from 'next/image';
 import { useRouter } from 'next/router';
@@ -41,52 +41,93 @@ const Join: NextPage = () => {
 	const [visible, setVisible] = useState({ password: false, confirmPassword: false });
 	const writeLock = useRef(false);
 	const confirmInput = useRef<HTMLInputElement>(null);
-	const dismissedGoogleOnboarding = useRef(false);
+	const mounted = useRef(false);
+	const callbackInitialized = useRef(false);
+	const callbackVersion = useRef(0);
+	const callbackCleanup = useRef<Promise<void> | null>(null);
+	const latestRouter = useRef(router);
+	latestRouter.current = router;
 	const oauth = router.query.oauth;
+	const consumeGoogleCallbackQuery = useCallback((): Promise<void> => {
+		if (callbackCleanup.current) return callbackCleanup.current;
+		const current = latestRouter.current;
+		if (current.query.oauth === undefined) return Promise.resolve();
+		const query = { ...current.query };
+		delete query.oauth;
+		const task = current.replace({ pathname: current.pathname, query }, undefined, { shallow: true, scroll: false })
+			.then((replaced) => { if (!replaced) throw new Error('Could not consume Google callback'); });
+		callbackCleanup.current = task;
+		const release = () => { if (callbackCleanup.current === task) callbackCleanup.current = null; };
+		void task.then(release, release);
+		return task;
+	}, []);
 	useEffect(() => {
-		if (!router.isReady || !['success', 'onboarding', 'error'].includes(String(oauth))) return;
-		if (oauth === 'onboarding' && dismissedGoogleOnboarding.current) return;
-		let active = true;
+		mounted.current = true;
+		return () => { mounted.current = false; };
+	}, []);
+	useEffect(() => {
+		if (!router.isReady) return;
+		const initialCallback = !callbackInitialized.current;
+		callbackInitialized.current = true;
+		if (typeof oauth !== 'string' || !['success', 'onboarding', 'error'].includes(oauth)) return;
+		// Only the initial document callback may enter completion; later stale markers are cleanup only.
+		if (!initialCallback) {
+			void consumeGoogleCallbackQuery().catch(() => { if (mounted.current) setError(completionCopy.GOOGLE_FAILED); });
+			return;
+		}
+		const version = ++callbackVersion.current;
+		const referrer = latestRouter.current.query.referrer;
+		const current = () => mounted.current && callbackVersion.current === version;
 		setGoogleChecking(true);
 		void (async () => {
 			try {
+				// Keep the operation alive across this shallow replacement; query changes must not restart it.
+				await consumeGoogleCallbackQuery();
+				if (!current()) return;
 				if (oauth === 'error') throw new Error('Google sign-in failed');
 				if (oauth === 'onboarding') {
 					await googleAccountRequest('onboarding');
-					if (active && !dismissedGoogleOnboarding.current) { setGoogleOnboarding(true); setLoginView(false); setError(''); }
+					if (current()) { setGoogleOnboarding(true); setError(''); }
 				} else {
 					await completeGoogleLogin();
-					if (active) await router.replace(roleAuthDestination(router.query.referrer, userVar()));
+					if (current()) await latestRouter.current.replace(roleAuthDestination(referrer, userVar()));
 				}
-			} catch { if (active) setError(uiT('GOOGLE_FAILED')); }
-			finally { if (active) setGoogleChecking(false); }
+			} catch { if (current()) setError(completionCopy.GOOGLE_FAILED); }
+			finally { if (current()) setGoogleChecking(false); }
 		})();
-		return () => { active = false; };
-	}, [router, oauth, uiT]);
+	}, [router.isReady, oauth, consumeGoogleCallbackQuery, completionCopy]);
 	const authBusy = submitting || googleChecking;
 	const startGoogle = async () => {
-		if (writeLock.current || authBusy) return;
-		dismissedGoogleOnboarding.current = true;
+		if (writeLock.current || submitting) return;
+		callbackInitialized.current = true;
+		callbackVersion.current++;
 		writeLock.current = true;
+		setGoogleChecking(false);
+		setGoogleOnboarding(false);
 		setSubmitting(true);
 		setError('');
 		try {
 			const url = new URL('/auth/google', REACT_APP_API_URL);
 			url.searchParams.set('locale', router.locale ?? 'en');
 			url.searchParams.set('referrer', typeof router.query.referrer === 'string' ? router.query.referrer : '/');
+			await consumeGoogleCallbackQuery();
 			await beginGoogleLogin(url.toString());
 		} catch { setError(uiT('GOOGLE_FAILED')); }
 		finally { writeLock.current = false; setSubmitting(false); }
 	};
 
 	/** HANDLERS **/
-	const viewChangeHandler = (nextLoginView: boolean) => {
+	const viewChangeHandler = async (nextLoginView: boolean) => {
 		if (writeLock.current || googleChecking) return;
-		if (googleOnboarding) {
-			dismissedGoogleOnboarding.current = true;
-			setGoogleOnboarding(false);
-			void router.replace({ pathname: '/account/join', query: { referrer: router.query.referrer ?? '/' } }, undefined, { shallow: true });
+		callbackVersion.current++;
+		if (latestRouter.current.query.oauth !== undefined) {
+			writeLock.current = true;
+			setGoogleChecking(true);
+			try { await consumeGoogleCallbackQuery(); }
+			catch { setError(completionCopy.GOOGLE_FAILED); return; }
+			finally { writeLock.current = false; setGoogleChecking(false); }
 		}
+		setGoogleOnboarding(false);
 		setLoginView(nextLoginView);
 		setInput((previous) => ({ ...previous, password: '', confirmPassword: '' }));
 		setVisible({ password: false, confirmPassword: false });
@@ -281,7 +322,7 @@ const Join: NextPage = () => {
 								aria-label={uiT('Providers')}
 								aria-describedby="auth-provider-status"
 							>
-								<Button type="button" className="auth-provider" disabled={authBusy} onClick={() => void startGoogle()}>
+								<Button type="button" className="auth-provider" disabled={submitting} onClick={() => void startGoogle()}>
 									<svg viewBox="0 0 24 24" aria-hidden="true">
 										<path
 											fill="#4285f4"

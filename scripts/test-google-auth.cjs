@@ -162,7 +162,10 @@ async function ui() {
 		HTMLElement: dom.window.HTMLElement,
 		DocumentFragment: dom.window.DocumentFragment,
 		localStorage: dom.window.localStorage,
+		self: dom.window,
+		location: dom.window.location,
 	});
+	dom.window.scrollTo = () => {};
 	Object.defineProperty(global, 'navigator', { value: dom.window.navigator, configurable: true });
 	const React = require('react');
 	const { createRoot } = require('react-dom/client');
@@ -178,7 +181,11 @@ async function ui() {
 	for (const key of ['Complete title', 'Complete intro', 'Complete action']) delete staleAuthUi[key];
 	await i18n.init({ lng: 'en', resources: { en: { ...namespaces, 'auth-ui': staleAuthUi } }, initImmediate: false });
 	const translations = Object.fromEntries(Object.keys(namespaces).map((ns) => [ns, { t: i18n.getFixedT('en', ns) }]));
-	let router = { isReady: true, locale: 'en', query: { referrer: '/mypage?category=myProfile' }, replace: async () => true, push: async () => true };
+	let router, nextRouter, root;
+	let testLocale = 'en';
+	let holdOnboarding = false, releaseOnboarding;
+	let holdQueryCleanup = false, releaseQueryCleanup;
+	const startLocations = [];
 	const googleStarts = [], onboardingRequests = [];
 	let started = '',
 		submitted;
@@ -194,6 +201,7 @@ async function ui() {
 				beginGoogleLogin: async (value) => {
 					started = value;
 					googleStarts.push(value);
+					startLocations.push(dom.window.location.href);
 				},
 				completeGoogleLogin: async () => {},
 				logIn: async () => {},
@@ -206,6 +214,7 @@ async function ui() {
 						throw { code: 'GOOGLE_PHONE_TAKEN' };
 					}
 					onboardingRequests.push(action);
+					if (holdOnboarding) await new Promise(resolve => { releaseOnboarding = resolve; });
 					return { pending: true };
 				},
 				googleCompletionError: (error) => error.code,
@@ -221,12 +230,48 @@ async function ui() {
 		},
 		{ window: dom.window },
 	);
-	let root = createRoot(document.getElementById('root'));
+	const previousI18nSupport = process.env.__NEXT_I18N_SUPPORT;
+	process.env.__NEXT_I18N_SUPPORT = '1';
+	const NextRouter = require('next/dist/shared/lib/router/router').default;
+	const publicRouter = () => ({
+		isReady: nextRouter.isReady, pathname: nextRouter.pathname, query: { ...nextRouter.query },
+		locale: nextRouter.locale || testLocale, asPath: nextRouter.asPath,
+		replace: async (...args) => {
+			if (holdQueryCleanup && typeof args[0] === 'object' && args[0].query?.oauth === undefined) {
+				await new Promise(resolve => { releaseQueryCleanup = resolve; });
+			}
+			return nextRouter.replace(...args);
+		}, push: nextRouter.push.bind(nextRouter),
+	});
+	const view = () => React.createElement(React.StrictMode, null, React.createElement(Page.default));
 	const render = async () => {
-		flushSync(() => root.render(React.createElement(Page.default)));
+		flushSync(() => root.render(view()));
 		await new Promise((resolve) => setTimeout(resolve, 25));
 	};
-	await render();
+	const mount = async (query = {}, locale = 'en', hydrating = false) => {
+		root?.unmount();
+		if (nextRouter) dom.window.removeEventListener('popstate', nextRouter.onPopState);
+		testLocale = locale;
+		const route = '/account/join';
+		const as = (locale === 'en' ? '' : '/' + locale) + route + (Object.keys(query).length ? '?' + new URLSearchParams(query) : '');
+		dom.reconfigure({ url: 'http://localhost:3000' + as });
+		dom.window.__NEXT_DATA__ = { page: route, query: hydrating ? {} : query, gssp: !hydrating, gsp: hydrating, buildId: 'isolated-google-ui' };
+		dom.window.__BUILD_MANIFEST = { sortedPages: [route], [route]: [], __rewrites: { beforeFiles: [], afterFiles: [], fallback: [] } };
+		nextRouter = new NextRouter(route, hydrating ? {} : query, as, {
+			initialProps: { pageProps: {} }, pageLoader: {
+				getPageList: async () => [route], getMiddleware: async () => [],
+				loadPage: async () => { throw new Error('Shallow callback cleanup must not load a page'); },
+			}, App: () => null, wrapApp: component => component, Component: Page.default,
+			isFallback: false, locale, locales: ['en', 'kr', 'ru'], defaultLocale: 'en',
+			subscription: async () => { router = publicRouter(); flushSync(() => root.render(view())); },
+		});
+		await nextRouter._initialMatchesMiddlewarePromise;
+		router = publicRouter();
+		root = createRoot(document.getElementById('root'));
+		await render();
+	};
+	const navigate = query => nextRouter.replace({ pathname: '/account/join', query }, undefined, { shallow: true, scroll: false });
+	await mount({ referrer: '/mypage?category=myProfile' });
 	let providers = [...document.querySelectorAll('.auth-provider')];
 	assert.equal(providers[0].disabled, false);
 	assert.equal(providers[1].disabled, true);
@@ -247,10 +292,16 @@ async function ui() {
 	assert.equal(new URL(googleStarts[1]).pathname, '/auth/google');
 	pass('Google starts the same backend OAuth flow from both Log In and Sign Up without switching tabs');
 	pass('approved login fields remain; Google starts OAuth and only Naver is coming soon');
-	root.unmount();
-	router.query = { oauth: 'onboarding' };
-	root = createRoot(document.getElementById('root'));
+	const requestsBeforeCallback = onboardingRequests.length;
+	await mount({ oauth: 'onboarding', referrer: '/' }, 'en', true);
+	assert.equal(nextRouter.isReady, false);
+	assert.equal(onboardingRequests.length, requestsBeforeCallback);
+	await navigate({ oauth: 'onboarding', referrer: '/' });
 	await render();
+	assert.equal(nextRouter.query.oauth, undefined, 'Next router must consume the callback query');
+	assert.equal(new URL(dom.window.location.href).searchParams.has('oauth'), false, 'browser history must be cleaned');
+	assert.equal(nextRouter.query.referrer, '/');
+	assert.equal(onboardingRequests.length, requestsBeforeCallback + 1, 'Strict Mode must validate a callback only once');
 	assert.equal(document.getElementById('auth-title').textContent, 'Complete your GymFlow profile');
 	assert.equal(document.querySelector('.auth-form-heading p').textContent, 'Choose your nickname and add your phone number to finish setting up your account.');
 	assert.equal(document.querySelector('.auth-submit').textContent, 'Complete Sign Up');
@@ -268,27 +319,55 @@ async function ui() {
 	pass('Google completion reuses the form with nickname/phone only and localized collision recovery');
 	const requestsBeforeLeavingCompletion = onboardingRequests.length;
 	flushSync(() => document.querySelector('.auth-mode-switch button').click());
-	// Next can publish a new router context before its shallow callback-query removal settles.
-	router = { ...router };
+	await navigate({ referrer: '/', unrelated: 'preserved' });
 	await render();
 	assert.equal(document.querySelector('.auth-mode-switch button').getAttribute('aria-pressed'), 'true');
 	assert.equal(onboardingRequests.length, requestsBeforeLeavingCompletion);
 	assert.equal(document.getElementById('auth-title').textContent, namespaces.common.Auth['Welcome back']);
+	// Reintroduce a stale callback through the actual Next router, not a no-op query mock.
+	await navigate({ oauth: 'onboarding', referrer: '/', unrelated: 'preserved' });
+	await render();
+	assert.equal(nextRouter.query.oauth, undefined);
+	assert.equal(nextRouter.query.unrelated, 'preserved');
+	assert.equal(onboardingRequests.length, requestsBeforeLeavingCompletion);
 	const startsBeforeLoginClick = googleStarts.length;
 	flushSync(() => document.querySelector('.auth-provider').click());
 	await new Promise(resolve => setTimeout(resolve, 10));
 	assert.equal(googleStarts.length, startsBeforeLoginClick + 1);
+	assert.equal(new URL(startLocations.at(-1)).searchParams.has('oauth'), false);
 	assert.equal(document.querySelector('.auth-mode-switch button').getAttribute('aria-pressed'), 'true');
 	assert.equal(document.querySelectorAll('.auth-provider')[1].disabled, true);
-	pass('returning from Google completion to Log In cannot replay the callback or swallow a Google click');
-	root.unmount();
+	pass('real Next router consumes callback/history once and clears reintroduced stale queries before Google restart');
+	const requestsBeforeRefresh = onboardingRequests.length;
+	await mount({ ...nextRouter.query });
+	assert.equal(document.querySelector('input[type=password]') !== null, true);
+	assert.equal(onboardingRequests.length, requestsBeforeRefresh);
+	pass('remounting the cleaned URL cannot replay onboarding');
+	holdOnboarding = true;
+	await mount({ oauth: 'onboarding', referrer: '/' });
+	assert.equal(document.querySelector('.auth-provider').disabled, false, 'Google can restart a pending stale callback');
+	holdQueryCleanup = true;
+	await navigate({ oauth: 'onboarding', referrer: '/' });
+	assert.equal(new URL(dom.window.location.href).searchParams.get('oauth'), 'onboarding');
+	const startsBeforeStaleClick = googleStarts.length;
+	flushSync(() => document.querySelector('.auth-provider').click());
+	await new Promise(resolve => setTimeout(resolve, 10));
+	assert.equal(googleStarts.length, startsBeforeStaleClick, 'fresh OAuth must await actual URL cleanup');
+	holdQueryCleanup = false;
+	releaseQueryCleanup();
+	await new Promise(resolve => setTimeout(resolve, 25));
+	assert.equal(googleStarts.length, startsBeforeStaleClick + 1);
+	assert.equal(new URL(startLocations.at(-1)).searchParams.has('oauth'), false);
+	releaseOnboarding();
+	holdOnboarding = false;
+	await render();
+	assert.equal(document.querySelector('input[type=password]') !== null, true, 'late onboarding response must not replace normal login');
+	pass('fresh Google attempt awaits query cleanup and ignores a late onboarding response');
 	for (const locale of ['en', 'kr', 'ru']) {
 		const data = JSON.parse(fs.readFileSync(path.join(__dirname, '../public/locales', locale, 'auth-ui.json'), 'utf8'));
 		assert.deepEqual(Object.keys(data).sort(), Object.keys(namespaces['auth-ui']).sort());
 		for (const value of Object.values(data)) assert.ok(value && !/\ufffd|\?{2,}/.test(value));
-		router.locale = locale;
-		root = createRoot(document.getElementById('root'));
-		await render();
+		await mount({ oauth: 'onboarding', referrer: '/' }, locale);
 		assert.equal(document.getElementById('auth-title').textContent, data['Complete title']);
 		assert.equal(document.querySelector('.auth-form-heading p').textContent, data['Complete intro']);
 		assert.equal(document.querySelector('.auth-submit').textContent, data['Complete action']);
@@ -296,9 +375,12 @@ async function ui() {
 		providers = [...document.querySelectorAll('.auth-provider')];
 		assert.equal(providers[0].disabled, false);
 		assert.equal(providers[1].disabled, true);
-		root.unmount();
 	}
+	root.unmount();
+	dom.window.removeEventListener('popstate', nextRouter.onPopState);
 	dom.window.close();
+	if (previousI18nSupport === undefined) delete process.env.__NEXT_I18N_SUPPORT;
+	else process.env.__NEXT_I18N_SUPPORT = previousI18nSupport;
 	pass('EN/KR/RU completion copy renders despite stale namespace; Google active and Naver disabled');
 }
 (async () => {
