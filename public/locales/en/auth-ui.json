@@ -16,8 +16,13 @@
 	"Complete intro": "Choose your nickname and add your phone number to finish setting up your account.",
 	"GOOGLE_INPUT": "Enter a nickname of 3–12 characters and a valid phone number.",
 	"GOOGLE_NICK_TAKEN": "That nickname is already used. Choose another nickname.",
-	"Provider status": "Naver sign-in — coming soon.",
 	"Complete title": "Complete your GymFlow profile",
 	"Complete action": "Complete Sign Up",
-	"GOOGLE_EXPIRED": "Your Google sign-in expired. Please start again."
+	"GOOGLE_EXPIRED": "Your Google sign-in expired. Please start again.",
+	"NAVER_PHONE_TAKEN": "That phone number is already used. Sign in to the existing account or use another number.",
+	"NAVER_FAILED": "Naver sign-in could not be completed. Please try Naver again.",
+	"NAVER_IDENTITY_LINKED": "This Naver account is already registered. Please start Naver sign-in again.",
+	"NAVER_INPUT": "Enter a nickname of 3–12 characters and a valid phone number.",
+	"NAVER_NICK_TAKEN": "That nickname is already used. Choose another nickname.",
+	"NAVER_EXPIRED": "Your Naver sign-in expired. Please start again."
 }

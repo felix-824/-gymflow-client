@@ -273,6 +273,10 @@ export async function completeGoogleLogin(): Promise<void> {
 	signal('login');
 }
 
+// Both providers enter and restore the same GymFlow session lifecycle.
+export const beginNaverLogin = beginGoogleLogin;
+export const completeNaverLogin = completeGoogleLogin;
+
 export const signUp = async (
 	nick: string, password: string, phone: string,
 	context: { handleErrorLocally?: boolean } = {},

@@ -12,8 +12,9 @@ import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined
 import { useTranslation } from 'next-i18next';
 import { serverSideTranslations } from 'next-i18next/serverSideTranslations';
 import withLayoutBasic from '../../libs/components/layout/LayoutBasic';
-import { beginGoogleLogin, completeGoogleLogin, logIn, signUp } from '../../libs/auth';
+import { beginGoogleLogin, beginNaverLogin, completeGoogleLogin, completeNaverLogin, logIn, signUp } from '../../libs/auth';
 import { googleAccountRequest, googleCompletionError, googleCompletionRedirect } from '../../libs/auth/google';
+import { naverAccountRequest, naverCompletionError, naverCompletionRedirect } from '../../libs/auth/naver';
 import { REACT_APP_API_URL } from '../../libs/config';
 import { accountAuthErrorMessage, roleAuthDestination } from '../../libs/auth-form';
 import { userVar } from '../../apollo/store';
@@ -34,6 +35,7 @@ const Join: NextPage = () => {
 	const [input, setInput] = useState({ nick: '', password: '', confirmPassword: '', phone: '' });
 	const [loginView, setLoginView] = useState(true);
 	const [googleOnboarding, setGoogleOnboarding] = useState(false);
+	const [completionProvider, setCompletionProvider] = useState<'google' | 'naver'>('google');
 	const [googleChecking, setGoogleChecking] = useState(false);
 	const [submitting, setSubmitting] = useState(false);
 	const [error, setError] = useState('');
@@ -51,9 +53,10 @@ const Join: NextPage = () => {
 	const consumeGoogleCallbackQuery = useCallback((): Promise<void> => {
 		if (callbackCleanup.current) return callbackCleanup.current;
 		const current = latestRouter.current;
-		if (current.query.oauth === undefined) return Promise.resolve();
+		if (current.query.oauth === undefined && current.query.provider === undefined) return Promise.resolve();
 		const query = { ...current.query };
 		delete query.oauth;
+		delete query.provider;
 		const task = current.replace({ pathname: current.pathname, query }, undefined, { shallow: true, scroll: false })
 			.then((replaced) => { if (!replaced) throw new Error('Could not consume Google callback'); });
 		callbackCleanup.current = task;
@@ -77,6 +80,8 @@ const Join: NextPage = () => {
 		}
 		const version = ++callbackVersion.current;
 		const referrer = latestRouter.current.query.referrer;
+		const provider = latestRouter.current.query.provider === 'naver' ? 'naver' : 'google';
+		const failure = provider === 'naver' ? completionCopy.NAVER_FAILED : completionCopy.GOOGLE_FAILED;
 		const current = () => mounted.current && callbackVersion.current === version;
 		setGoogleChecking(true);
 		void (async () => {
@@ -86,18 +91,18 @@ const Join: NextPage = () => {
 				if (!current()) return;
 				if (oauth === 'error') throw new Error('Google sign-in failed');
 				if (oauth === 'onboarding') {
-					await googleAccountRequest('onboarding');
-					if (current()) { setGoogleOnboarding(true); setError(''); }
+					await (provider === 'naver' ? naverAccountRequest : googleAccountRequest)('onboarding');
+					if (current()) { setCompletionProvider(provider); setGoogleOnboarding(true); setError(''); }
 				} else {
-					await completeGoogleLogin();
+					await (provider === 'naver' ? completeNaverLogin : completeGoogleLogin)();
 					if (current()) await latestRouter.current.replace(roleAuthDestination(referrer, userVar()));
 				}
-			} catch { if (current()) setError(completionCopy.GOOGLE_FAILED); }
+			} catch { if (current()) setError(failure); }
 			finally { if (current()) setGoogleChecking(false); }
 		})();
 	}, [router.isReady, oauth, consumeGoogleCallbackQuery, completionCopy]);
 	const authBusy = submitting || googleChecking;
-	const startGoogle = async () => {
+	const startProvider = async (provider: 'google' | 'naver') => {
 		if (writeLock.current || submitting) return;
 		callbackInitialized.current = true;
 		callbackVersion.current++;
@@ -107,12 +112,12 @@ const Join: NextPage = () => {
 		setSubmitting(true);
 		setError('');
 		try {
-			const url = new URL('/auth/google', REACT_APP_API_URL);
+			const url = new URL('/auth/' + provider, REACT_APP_API_URL);
 			url.searchParams.set('locale', router.locale ?? 'en');
 			url.searchParams.set('referrer', typeof router.query.referrer === 'string' ? router.query.referrer : '/');
 			await consumeGoogleCallbackQuery();
-			await beginGoogleLogin(url.toString());
-		} catch { setError(uiT('GOOGLE_FAILED')); }
+			await (provider === 'naver' ? beginNaverLogin : beginGoogleLogin)(url.toString());
+		} catch { setError(provider === 'naver' ? completionCopy.NAVER_FAILED : uiT('GOOGLE_FAILED')); }
 		finally { writeLock.current = false; setSubmitting(false); }
 	};
 
@@ -147,9 +152,11 @@ const Join: NextPage = () => {
 			writeLock.current = true;
 			setSubmitting(true);
 			try {
-				const result = await googleAccountRequest('complete', { memberNick: input.nick, memberPhone: input.phone });
-				window.location.replace(googleCompletionRedirect(result.redirect, window.location.origin));
-			} catch (err) { setError(uiT(googleCompletionError(err))); }
+				const request = completionProvider === 'naver' ? naverAccountRequest : googleAccountRequest;
+				const redirect = completionProvider === 'naver' ? naverCompletionRedirect : googleCompletionRedirect;
+				const result = await request('complete', { memberNick: input.nick, memberPhone: input.phone });
+				window.location.replace(redirect(result.redirect, window.location.origin));
+			} catch (err) { setError(completionProvider === 'naver' ? completionCopy[naverCompletionError(err)] : uiT(googleCompletionError(err))); }
 			finally { writeLock.current = false; setSubmitting(false); }
 			return;
 		}
@@ -320,9 +327,8 @@ const Join: NextPage = () => {
 								className="auth-providers"
 								role="group"
 								aria-label={uiT('Providers')}
-								aria-describedby="auth-provider-status"
 							>
-								<Button type="button" className="auth-provider" disabled={submitting} onClick={() => void startGoogle()}>
+								<Button type="button" className="auth-provider" disabled={submitting} onClick={() => void startProvider('google')}>
 									<svg viewBox="0 0 24 24" aria-hidden="true">
 										<path
 											fill="#4285f4"
@@ -340,7 +346,7 @@ const Join: NextPage = () => {
 									</svg>
 									Google
 								</Button>
-								<Button type="button" className="auth-provider" disabled>
+								<Button type="button" className="auth-provider" disabled={submitting} onClick={() => void startProvider('naver')}>
 									<svg viewBox="0 0 24 24" aria-hidden="true">
 										<rect width="24" height="24" rx="3" fill="#03c75a" />
 										<path fill="#fff" d="M6 6h4l4 6V6h4v12h-4l-4-6v6H6Z" />
@@ -348,9 +354,6 @@ const Join: NextPage = () => {
 									Naver
 								</Button>
 							</div>
-							<p id="auth-provider-status" className="auth-provider-status">
-								{completionCopy['Provider status']}
-							</p>
 							<p className="auth-switch-helper">
 								{t(loginView ? 'Auth.New here' : 'Auth.Already registered')}{' '}
 								<button type="button" disabled={authBusy} onClick={() => viewChangeHandler(!loginView)}>

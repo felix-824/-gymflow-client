@@ -4,9 +4,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const ts = require('typescript');
+const naver = process.argv.includes('--naver');
+const providerName = naver ? 'naver' : 'google';
+const prefix = naver ? 'NAVER' : 'GOOGLE';
 let checks = 0;
 function pass(name) {
-	console.log('PASS ' + name);
+	console.log('PASS ' + (naver ? name.replaceAll('Google', 'Naver') : name));
 	checks++;
 }
 function load(relative, mocks, globals = {}) {
@@ -31,7 +34,7 @@ function load(relative, mocks, globals = {}) {
 async function contracts() {
 	let response = { ok: true, value: { redirect: 'http://localhost:3000/account/join?oauth=success' } };
 	const requests = [];
-	const api = load(
+	const googleApi = load(
 		'libs/auth/google.ts',
 		{ '../config': { REACT_APP_API_URL: 'http://localhost:3007' } },
 		{
@@ -41,18 +44,26 @@ async function contracts() {
 			},
 		},
 	);
-	await api.googleAccountRequest('onboarding');
-	await api.googleAccountRequest('complete', { memberNick: 'sample', memberPhone: '+82 10-0000-0000' });
+	const api = naver ? load('libs/auth/naver.ts', {
+		'../config': { REACT_APP_API_URL: 'http://localhost:3007' }, './google': googleApi,
+	}, { fetch: async (...args) => { requests.push(args); return { ok: response.ok, json: async () => response.value }; } }) : googleApi;
+	const accountRequest = api[providerName + 'AccountRequest'];
+	const completionError = api[providerName + 'CompletionError'];
+	const completionRedirect = api[providerName + 'CompletionRedirect'];
+	await accountRequest('onboarding');
+	await accountRequest('complete', { memberNick: 'sample', memberPhone: '+82 10-0000-0000' });
 	assert.equal(requests[0][1].method, 'GET');
+	assert.equal(requests[0][0], 'http://localhost:3007/auth/' + providerName + '/onboarding');
+	assert.equal(requests[1][0], 'http://localhost:3007/auth/' + providerName + '/complete');
 	assert.equal(requests[1][1].method, 'POST');
 	assert.equal(requests[1][1].credentials, 'include');
 	assert.equal(requests[1][1].headers['Apollo-Require-Preflight'], 'true');
 	assert.deepEqual(JSON.parse(requests[1][1].body), { memberNick: 'sample', memberPhone: '+82 10-0000-0000' });
-	for (const code of ['GOOGLE_NICK_TAKEN', 'GOOGLE_PHONE_TAKEN', 'GOOGLE_EXPIRED', 'private-provider-detail']) {
+	for (const code of [prefix + '_NICK_TAKEN', prefix + '_PHONE_TAKEN', prefix + '_EXPIRED', 'private-provider-detail']) {
 		response = { ok: false, value: { code } };
 		await assert.rejects(
-			api.googleAccountRequest('complete'),
-			(error) => api.googleCompletionError(error) === (code.startsWith('GOOGLE_') ? code : 'GOOGLE_FAILED'),
+			accountRequest('complete'),
+			(error) => completionError(error) === (code.startsWith(prefix + '_') ? code : prefix + '_FAILED'),
 		);
 	}
 	for (const invalid of [
@@ -60,9 +71,9 @@ async function contracts() {
 		'http://localhost:3000/other?oauth=success',
 		'http://localhost:3000/account/join?oauth=error',
 	])
-		assert.throws(() => api.googleCompletionRedirect(invalid, 'http://localhost:3000'));
+		assert.throws(() => completionRedirect(invalid, 'http://localhost:3000'));
 	assert.equal(
-		api.googleCompletionRedirect('http://localhost:3000/kr/account/join?oauth=success', 'http://localhost:3000'),
+		completionRedirect('http://localhost:3000/kr/account/join?oauth=success', 'http://localhost:3000'),
 		'http://localhost:3000/kr/account/join?oauth=success',
 	);
 	pass('credentialed completion, bounded errors and same-origin callback redirect');
@@ -139,7 +150,7 @@ async function contracts() {
 			},
 		);
 	const auth = loadAuth();
-	const leaving = auth.beginGoogleLogin('http://localhost:3007/auth/google');
+	const leaving = auth[naver ? 'beginNaverLogin' : 'beginGoogleLogin']('http://localhost:3007/auth/' + providerName);
 	await Promise.resolve();
 	assert.equal(logoutDone, false);
 	releaseLogout();
@@ -147,7 +158,7 @@ async function contracts() {
 	assert.equal(storage.has('gymflow.logoutPending'), false);
 	assert.equal(JSON.parse(storage.get('gymflow.auth')).action, 'logout');
 	const returnedAuth = loadAuth(); // Full callback navigation starts a fresh module, as in the browser.
-	await Promise.all([returnedAuth.completeGoogleLogin(), returnedAuth.completeGoogleLogin()]);
+	await Promise.all([returnedAuth[naver ? 'completeNaverLogin' : 'completeGoogleLogin'](), returnedAuth[naver ? 'completeNaverLogin' : 'completeGoogleLogin']()]);
 	assert.equal(refreshes, 1);
 	assert.equal(profile._id, 'a'.repeat(24));
 	assert.equal(JSON.parse(storage.get('gymflow.auth')).action, 'login');
@@ -186,7 +197,8 @@ async function ui() {
 	let holdOnboarding = false, releaseOnboarding;
 	let holdQueryCleanup = false, releaseQueryCleanup;
 	const startLocations = [];
-	const googleStarts = [], onboardingRequests = [];
+	const googleStarts = [], onboardingRequests = [], restorations = [], roleRoutes = [];
+	const routing = load('libs/auth-form.ts', { './admin-workspace': { isActiveAdmin: user => user.memberType === 'ADMIN' && user.memberStatus === 'ACTIVE' } });
 	const starterEvents = [];
 	let formSubmits = 0, passwordCalls = 0;
 	document.addEventListener('submit', () => formSubmits++);
@@ -239,7 +251,9 @@ async function ui() {
 			'../../libs/components/layout/LayoutBasic': { __esModule: true, default: (component) => component },
 			'../../libs/auth': {
 				beginGoogleLogin: starter.beginGoogleLogin,
-				completeGoogleLogin: async () => {},
+				beginNaverLogin: starter.beginNaverLogin,
+				completeNaverLogin: async () => { restorations.push('naver'); },
+				completeGoogleLogin: async () => { restorations.push('google'); },
 				logIn: async () => { passwordCalls++; },
 				signUp: async () => { passwordCalls++; },
 			},
@@ -256,8 +270,21 @@ async function ui() {
 				googleCompletionError: (error) => error.code,
 				googleCompletionRedirect: (value) => value,
 			},
+			'../../libs/auth/naver': {
+				naverAccountRequest: async (action, input) => {
+					if (action === 'complete') { submitted = input; throw { code: 'NAVER_PHONE_TAKEN' }; }
+					onboardingRequests.push(action);
+					if (holdOnboarding) await new Promise(resolve => { releaseOnboarding = resolve; });
+					return { pending: true };
+				},
+				naverCompletionError: error => error.code, naverCompletionRedirect: value => value,
+			},
 			'../../libs/config': { REACT_APP_API_URL: 'http://localhost:3007' },
-			'../../libs/auth-form': { accountAuthErrorMessage: () => 'Error', roleAuthDestination: () => '/' },
+			'../../libs/auth-form': { accountAuthErrorMessage: () => 'Error', roleAuthDestination: (referrer, user) => {
+				const destination = routing.roleAuthDestination(referrer, user);
+				roleRoutes.push(destination);
+				return destination;
+			} },
 			'../../apollo/store': { userVar: () => ({ _id: 'a'.repeat(24) }) },
 			...Object.fromEntries(['en', 'kr', 'ru'].map(locale => [
 				'../../public/locales/' + locale + '/auth-ui.json',
@@ -273,6 +300,7 @@ async function ui() {
 		isReady: nextRouter.isReady, pathname: nextRouter.pathname, query: { ...nextRouter.query },
 		locale: nextRouter.locale || testLocale, asPath: nextRouter.asPath,
 		replace: async (...args) => {
+				if (typeof args[0] === 'string') return true; // Final normal routing is asserted below; no other pages are loaded.
 			if (holdQueryCleanup && typeof args[0] === 'object' && args[0].query?.oauth === undefined) {
 				await new Promise(resolve => { releaseQueryCleanup = resolve; });
 			}
@@ -285,6 +313,7 @@ async function ui() {
 		await new Promise((resolve) => setTimeout(resolve, 25));
 	};
 	const mount = async (query = {}, locale = 'en', hydrating = false) => {
+		if (naver && query.oauth) query = { ...query, provider: 'naver' };
 		root?.unmount();
 		if (nextRouter) dom.window.removeEventListener('popstate', nextRouter.onPopState);
 		testLocale = locale;
@@ -306,34 +335,35 @@ async function ui() {
 		root = createRoot(document.getElementById('root'));
 		await render();
 	};
-	const navigate = query => nextRouter.replace({ pathname: '/account/join', query }, undefined, { shallow: true, scroll: false });
+	const navigate = query => { if (naver && query.oauth) query = { ...query, provider: 'naver' }; return nextRouter.replace({ pathname: '/account/join', query }, undefined, { shallow: true, scroll: false }); };
+	const providerButton = () => document.querySelectorAll('.auth-provider')[naver ? 1 : 0];
 	await mount({ referrer: '/mypage?category=myProfile' });
 	let providers = [...document.querySelectorAll('.auth-provider')];
 	assert.equal(providers[0].disabled, false);
-	assert.equal(providers[1].disabled, true);
-	assert.equal(providers[0].type, 'button');
-	assert.equal(providers[0].form, null, 'Google must not belong to the password form');
+	assert.equal(providers[1].disabled, false);
+	assert.equal(providerButton().type, 'button');
+	assert.equal(providerButton().form, null, 'Google must not belong to the password form');
 	assert.equal(document.querySelectorAll('form input').length, 2);
-	assert.equal(document.querySelector('.auth-provider-status').textContent, 'Naver sign-in — coming soon.');
-	flushSync(() => providers[0].click());
+	assert.equal(document.querySelector('.auth-provider-status'), null);
+	flushSync(() => providerButton().click());
 	await new Promise((resolve) => setTimeout(resolve, 10));
-	assert.equal(new URL(started).pathname, '/auth/google');
+	assert.equal(new URL(started).pathname, '/auth/' + providerName);
 	assert.equal(new URL(started).origin, 'http://localhost:3007');
 	assert.equal(new URL(started).searchParams.get('referrer'), '/mypage?category=myProfile');
 	assert.equal(googleStarts.length, 1);
 	assert.equal(document.querySelector('.auth-mode-switch button').getAttribute('aria-pressed'), 'true');
 	flushSync(() => document.querySelectorAll('.auth-mode-switch button')[1].click());
 	assert.equal(document.querySelectorAll('form input').length, 4);
-	flushSync(() => document.querySelector('.auth-provider').click());
+	flushSync(() => providerButton().click());
 	await new Promise(resolve => setTimeout(resolve, 10));
 	assert.equal(googleStarts.length, 2);
 	assert.equal(document.querySelectorAll('.auth-mode-switch button')[1].getAttribute('aria-pressed'), 'true');
-	assert.equal(new URL(googleStarts[1]).pathname, '/auth/google');
+	assert.equal(new URL(googleStarts[1]).pathname, '/auth/' + providerName);
 	assert.equal(formSubmits, 0, 'Google clicks must never dispatch password form submit');
 	assert.equal(passwordCalls, 0, 'Google clicks must never call password login/signup');
 	assert.deepEqual(starterEvents, ['lock', 'logoutSession', 'clearStore', 'assign', 'lock', 'logoutSession', 'clearStore', 'assign']);
 	pass('rendered Google clicks from both tabs reach real starter/location.assign without submitting password forms');
-	pass('approved login fields remain; Google starts OAuth and only Naver is coming soon');
+	pass('approved login fields remain; Google starts OAuth and both providers are active');
 	const requestsBeforeCallback = onboardingRequests.length;
 	await mount({ oauth: 'onboarding', referrer: '/' }, 'en', true);
 	assert.equal(nextRouter.isReady, false);
@@ -341,6 +371,7 @@ async function ui() {
 	await navigate({ oauth: 'onboarding', referrer: '/' });
 	await render();
 	assert.equal(nextRouter.query.oauth, undefined, 'Next router must consume the callback query');
+	assert.equal(nextRouter.query.provider, undefined, 'Provider marker must also be consumed');
 	assert.equal(new URL(dom.window.location.href).searchParams.has('oauth'), false, 'browser history must be cleaned');
 	assert.equal(nextRouter.query.referrer, '/');
 	assert.equal(onboardingRequests.length, requestsBeforeCallback + 1, 'Strict Mode must validate a callback only once');
@@ -357,7 +388,7 @@ async function ui() {
 	assert.deepEqual(Object.keys(submitted).sort(), ['memberNick', 'memberPhone']);
 	assert.match(document.getElementById('auth-error').textContent, /phone number is already used/);
 	providers = [...document.querySelectorAll('.auth-provider')];
-	assert.equal(providers[1].disabled, true);
+	assert.equal(providers[1].disabled, false);
 	pass('Google completion reuses the form with nickname/phone only and localized collision recovery');
 	const requestsBeforeLeavingCompletion = onboardingRequests.length;
 	flushSync(() => document.querySelector('.auth-mode-switch button').click());
@@ -373,12 +404,12 @@ async function ui() {
 	assert.equal(nextRouter.query.unrelated, 'preserved');
 	assert.equal(onboardingRequests.length, requestsBeforeLeavingCompletion);
 	const startsBeforeLoginClick = googleStarts.length;
-	flushSync(() => document.querySelector('.auth-provider').click());
+	flushSync(() => providerButton().click());
 	await new Promise(resolve => setTimeout(resolve, 10));
 	assert.equal(googleStarts.length, startsBeforeLoginClick + 1);
 	assert.equal(new URL(startLocations.at(-1)).searchParams.has('oauth'), false);
 	assert.equal(document.querySelector('.auth-mode-switch button').getAttribute('aria-pressed'), 'true');
-	assert.equal(document.querySelectorAll('.auth-provider')[1].disabled, true);
+	assert.equal(document.querySelectorAll('.auth-provider')[1].disabled, false);
 	pass('real Next router consumes callback/history once and clears reintroduced stale queries before Google restart');
 	const requestsBeforeRefresh = onboardingRequests.length;
 	await mount({ ...nextRouter.query });
@@ -392,7 +423,7 @@ async function ui() {
 	await navigate({ oauth: 'onboarding', referrer: '/' });
 	assert.equal(new URL(dom.window.location.href).searchParams.get('oauth'), 'onboarding');
 	const startsBeforeStaleClick = googleStarts.length;
-	flushSync(() => document.querySelector('.auth-provider').click());
+	flushSync(() => providerButton().click());
 	await new Promise(resolve => setTimeout(resolve, 10));
 	assert.equal(googleStarts.length, startsBeforeStaleClick, 'fresh OAuth must await actual URL cleanup');
 	holdQueryCleanup = false;
@@ -413,22 +444,39 @@ async function ui() {
 		assert.equal(document.getElementById('auth-title').textContent, data['Complete title']);
 		assert.equal(document.querySelector('.auth-form-heading p').textContent, data['Complete intro']);
 		assert.equal(document.querySelector('.auth-submit').textContent, data['Complete action']);
-		assert.equal(document.querySelector('.auth-provider-status').textContent, data['Provider status']);
+		assert.equal(document.querySelector('.auth-provider-status'), null);
 		providers = [...document.querySelectorAll('.auth-provider')];
 		assert.equal(providers[0].disabled, false);
-		assert.equal(providers[1].disabled, true);
+		assert.equal(providers[1].disabled, false);
+	}
+	if (naver) {
+		for (const referrer of ['/', '/mypage?category=myProfile', '//external.invalid']) {
+			const previous = restorations.length;
+			await mount({ oauth: 'success', referrer });
+			assert.equal(restorations.length, previous + 1, 'callback restores exactly once');
+			assert.equal(restorations.at(-1), 'naver');
+			assert.equal(roleRoutes.at(-1), referrer.startsWith('//') ? '/' : referrer);
+			assert.equal(nextRouter.query.oauth, undefined);
+			assert.equal(nextRouter.query.provider, undefined);
+		}
+		await mount({ oauth: 'error', referrer: '/' });
+		assert.equal(document.querySelector('[role=alert]').textContent, namespaces['auth-ui'].NAVER_FAILED);
+		assert.equal(document.querySelector('input[type=password]') !== null, true);
+		assert.equal(providerButton().disabled, false);
+		assert.equal(new URL(dom.window.location.href).searchParams.has('provider'), false);
+		pass('Naver success restores once through existing routing; cancellation consumes markers and permits retry');
 	}
 	root.unmount();
 	dom.window.removeEventListener('popstate', nextRouter.onPopState);
 	dom.window.close();
 	if (previousI18nSupport === undefined) delete process.env.__NEXT_I18N_SUPPORT;
 	else process.env.__NEXT_I18N_SUPPORT = previousI18nSupport;
-	pass('EN/KR/RU completion copy renders despite stale namespace; Google active and Naver disabled');
+	pass('EN/KR/RU completion copy renders despite stale namespace; both providers active');
 }
 (async () => {
 	if (!process.argv.includes('--copy')) await contracts();
 	await ui();
-	console.log(checks + ' Google frontend groups passed.');
+	console.log(checks + ' ' + providerName + ' frontend groups passed.');
 })().catch((error) => {
 	console.error(error);
 	process.exitCode = 1;
