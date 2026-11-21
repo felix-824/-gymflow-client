@@ -6,9 +6,18 @@
 	"Phone Number": "Phone Number",
 	"Continue": "Or continue with",
 	"Providers": "Other sign-in options",
-	"Provider status": "Google and Naver sign-in — coming soon.",
 	"Train": "TRAIN.",
 	"Book": "BOOK.",
 	"Progress": "PROGRESS.",
-	"Editorial copy": "Discover programs, connect with trainers, and manage your training bookings."
+	"Editorial copy": "Discover programs, connect with trainers, and manage your training bookings.",
+	"GOOGLE_PHONE_TAKEN": "That phone number is already used. Sign in to the existing account or use another number.",
+	"GOOGLE_FAILED": "Google sign-in could not be completed. Please try Google again.",
+	"GOOGLE_IDENTITY_LINKED": "This Google account is already registered. Please start Google sign-in again.",
+	"Complete intro": "Choose a nickname and add your phone number to continue with Google.",
+	"GOOGLE_INPUT": "Enter a nickname of 3–12 characters and a valid phone number.",
+	"GOOGLE_NICK_TAKEN": "That nickname is already used. Choose another nickname.",
+	"Provider status": "Naver sign-in — coming soon.",
+	"Complete title": "Finish your account",
+	"Complete action": "Create Account",
+	"GOOGLE_EXPIRED": "Your Google sign-in expired. Please start again."
 }

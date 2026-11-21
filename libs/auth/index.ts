@@ -252,6 +252,27 @@ async function authenticate(mutation: any, input: any, field: 'login' | 'signup'
 }
 export const logIn = (nick: string, password: string, context: { handleErrorLocally?: boolean } = {}) =>
 	authenticate(LOGIN, { memberNick: nick, memberPassword: password }, 'login', context);
+
+// Explicit provider login waits for cookie-changing logout work before leaving the page.
+export async function beginGoogleLogin(destination: string): Promise<void> {
+	if (revokingSession) await revokingSession;
+	await withAuthLock(async () => {
+		// Finish the previous GymFlow session before a provider callback can replace its cookie.
+		await authRequest('logoutSession');
+		localStorage.removeItem(logoutPendingKey);
+		await invalidateSession();
+		signal('logout');
+		window.location.assign(destination);
+	});
+}
+
+// The callback performs a full navigation: bootstrap and this call share one restoration.
+export async function completeGoogleLogin(): Promise<void> {
+	await updateUserInfo();
+	if (!userVar()._id || !getJwtToken() || localStorage.getItem(logoutPendingKey)) throw authFailure();
+	signal('login');
+}
+
 export const signUp = async (
 	nick: string, password: string, phone: string,
 	context: { handleErrorLocally?: boolean } = {},

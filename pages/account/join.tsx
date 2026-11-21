@@ -1,4 +1,4 @@
-import React, { FormEvent, useRef, useState } from 'react';
+import React, { FormEvent, useEffect, useRef, useState } from 'react';
 import { NextPage } from 'next';
 import Image from 'next/image';
 import { useRouter } from 'next/router';
@@ -12,7 +12,9 @@ import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined
 import { useTranslation } from 'next-i18next';
 import { serverSideTranslations } from 'next-i18next/serverSideTranslations';
 import withLayoutBasic from '../../libs/components/layout/LayoutBasic';
-import { logIn, signUp } from '../../libs/auth';
+import { beginGoogleLogin, completeGoogleLogin, logIn, signUp } from '../../libs/auth';
+import { googleAccountRequest, googleCompletionError, googleCompletionRedirect } from '../../libs/auth/google';
+import { REACT_APP_API_URL } from '../../libs/config';
 import { accountAuthErrorMessage, roleAuthDestination } from '../../libs/auth-form';
 import { userVar } from '../../apollo/store';
 
@@ -27,16 +29,56 @@ const Join: NextPage = () => {
 	const { t: uiT } = useTranslation('auth-ui');
 	const [input, setInput] = useState({ nick: '', password: '', confirmPassword: '', phone: '' });
 	const [loginView, setLoginView] = useState(true);
+	const [googleOnboarding, setGoogleOnboarding] = useState(false);
+	const [googleChecking, setGoogleChecking] = useState(false);
 	const [submitting, setSubmitting] = useState(false);
 	const [error, setError] = useState('');
 	const [mismatch, setMismatch] = useState(false);
 	const [visible, setVisible] = useState({ password: false, confirmPassword: false });
 	const writeLock = useRef(false);
 	const confirmInput = useRef<HTMLInputElement>(null);
+	const oauth = router.query.oauth;
+	useEffect(() => {
+		if (!router.isReady || !['success', 'onboarding', 'error'].includes(String(oauth))) return;
+		let active = true;
+		setGoogleChecking(true);
+		void (async () => {
+			try {
+				if (oauth === 'error') throw new Error('Google sign-in failed');
+				if (oauth === 'onboarding') {
+					await googleAccountRequest('onboarding');
+					if (active) { setGoogleOnboarding(true); setLoginView(false); setError(''); }
+				} else {
+					await completeGoogleLogin();
+					if (active) await router.replace(roleAuthDestination(router.query.referrer, userVar()));
+				}
+			} catch { if (active) setError(uiT('GOOGLE_FAILED')); }
+			finally { if (active) setGoogleChecking(false); }
+		})();
+		return () => { active = false; };
+	}, [router, oauth, uiT]);
+	const authBusy = submitting || googleChecking;
+	const startGoogle = async () => {
+		if (writeLock.current || authBusy) return;
+		writeLock.current = true;
+		setSubmitting(true);
+		setError('');
+		try {
+			const url = new URL('/auth/google', REACT_APP_API_URL);
+			url.searchParams.set('locale', router.locale ?? 'en');
+			url.searchParams.set('referrer', typeof router.query.referrer === 'string' ? router.query.referrer : '/');
+			await beginGoogleLogin(url.toString());
+		} catch { setError(uiT('GOOGLE_FAILED')); }
+		finally { writeLock.current = false; setSubmitting(false); }
+	};
 
 	/** HANDLERS **/
 	const viewChangeHandler = (nextLoginView: boolean) => {
-		if (writeLock.current) return;
+		if (writeLock.current || googleChecking) return;
+		if (googleOnboarding) {
+			setGoogleOnboarding(false);
+			void router.replace({ pathname: '/account/join', query: { referrer: router.query.referrer ?? '/' } }, undefined, { shallow: true });
+		}
 		setLoginView(nextLoginView);
 		setInput((previous) => ({ ...previous, password: '', confirmPassword: '' }));
 		setVisible({ password: false, confirmPassword: false });
@@ -50,8 +92,18 @@ const Join: NextPage = () => {
 	};
 	const submitHandler = async (event: FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
-		if (writeLock.current) return;
+		if (writeLock.current || googleChecking) return;
 		setError('');
+		if (googleOnboarding) {
+			writeLock.current = true;
+			setSubmitting(true);
+			try {
+				const result = await googleAccountRequest('complete', { memberNick: input.nick, memberPhone: input.phone });
+				window.location.replace(googleCompletionRedirect(result.redirect, window.location.origin));
+			} catch (err) { setError(uiT(googleCompletionError(err))); }
+			finally { writeLock.current = false; setSubmitting(false); }
+			return;
+		}
 		if (!loginView && input.password !== input.confirmPassword) {
 			setMismatch(true);
 			setError(t('Auth.Password mismatch'));
@@ -100,14 +152,14 @@ const Join: NextPage = () => {
 							? uiT('Password placeholder')
 							: t(name === 'password' ? 'Auth.Create password' : 'Auth.Repeat password')
 					}
-					disabled={submitting}
+					disabled={authBusy}
 					aria-invalid={name === 'confirmPassword' && mismatch}
 					aria-describedby={name === 'confirmPassword' && mismatch ? 'auth-error' : undefined}
 				/>
 				<IconButton
 					type="button"
 					className="auth-visibility"
-					disabled={submitting}
+					disabled={authBusy}
 					aria-label={t(
 						`Auth.${visible[name] ? 'Hide' : 'Show'} ${name === 'password' ? 'password' : 'confirm password'}`,
 					)}
@@ -131,7 +183,7 @@ const Join: NextPage = () => {
 								<Button
 									type="button"
 									aria-pressed={loginView}
-									disabled={submitting}
+									disabled={authBusy}
 									onClick={() => viewChangeHandler(true)}
 								>
 									{t('Auth.Log In')}
@@ -139,17 +191,17 @@ const Join: NextPage = () => {
 								<Button
 									type="button"
 									aria-pressed={!loginView}
-									disabled={submitting}
+									disabled={authBusy}
 									onClick={() => viewChangeHandler(false)}
 								>
 									{t('Auth.Sign Up')}
 								</Button>
 							</div>
 							<div className="auth-form-heading">
-								<h1 id="auth-title">{t(loginView ? 'Auth.Welcome back' : 'Auth.Create Account')}</h1>
-								<p>{uiT(loginView ? 'Login intro' : 'Signup intro')}</p>
+								<h1 id="auth-title">{googleOnboarding ? uiT('Complete title') : t(loginView ? 'Auth.Welcome back' : 'Auth.Create Account')}</h1>
+								<p>{uiT(googleOnboarding ? 'Complete intro' : loginView ? 'Login intro' : 'Signup intro')}</p>
 							</div>
-							<form onSubmit={submitHandler} aria-busy={submitting} aria-describedby={error ? 'auth-error' : undefined}>
+							<form onSubmit={submitHandler} aria-busy={authBusy} aria-describedby={error ? 'auth-error' : undefined}>
 								<div className="auth-field">
 									<label htmlFor="auth-nick">{t('Auth.Nickname')}</label>
 									<div className="auth-input-wrap">
@@ -167,11 +219,11 @@ const Join: NextPage = () => {
 											placeholder={uiT('Nickname placeholder')}
 											value={input.nick}
 											onChange={(event) => handleInput('nick', event.target.value)}
-											disabled={submitting}
+											disabled={authBusy}
 										/>
 									</div>
 								</div>
-								{!loginView && (
+								{(!loginView || googleOnboarding) && (
 									<div className="auth-field">
 										<label htmlFor="auth-phone">
 											<PhoneOutlinedIcon aria-hidden="true" />
@@ -185,16 +237,18 @@ const Join: NextPage = () => {
 												autoComplete="tel"
 												type="tel"
 												required
+												minLength={googleOnboarding ? 6 : undefined}
+												maxLength={googleOnboarding ? 32 : undefined}
 												placeholder="+82 10-0000-0000"
 												value={input.phone}
 												onChange={(event) => handleInput('phone', event.target.value)}
-												disabled={submitting}
+												disabled={authBusy}
 											/>
 										</div>
 									</div>
 								)}
-								{passwordField('password', 'Password')}
-								{!loginView && passwordField('confirmPassword', 'Confirm Password')}
+								{!googleOnboarding && passwordField('password', 'Password')}
+								{!googleOnboarding && !loginView && passwordField('confirmPassword', 'Confirm Password')}
 								{error && (
 									<p id="auth-error" className="auth-error" role="alert">
 										{error}
@@ -204,10 +258,10 @@ const Join: NextPage = () => {
 									type="submit"
 									variant="contained"
 									className="auth-submit"
-									disabled={submitting}
+									disabled={authBusy}
 									endIcon={submitting ? <CircularProgress size={18} color="inherit" /> : <ArrowForwardRoundedIcon />}
 								>
-									{t(submitting ? 'Auth.Submitting' : loginView ? 'Auth.Log In' : 'Auth.Create Account')}
+									{googleOnboarding && !submitting ? uiT('Complete action') : t(submitting ? 'Auth.Submitting' : loginView ? 'Auth.Log In' : 'Auth.Create Account')}
 								</Button>
 							</form>
 							<div className="auth-provider-divider">
@@ -219,7 +273,7 @@ const Join: NextPage = () => {
 								aria-label={uiT('Providers')}
 								aria-describedby="auth-provider-status"
 							>
-								<Button type="button" className="auth-provider" disabled>
+								<Button type="button" className="auth-provider" disabled={authBusy} onClick={() => void startGoogle()}>
 									<svg viewBox="0 0 24 24" aria-hidden="true">
 										<path
 											fill="#4285f4"
@@ -250,7 +304,7 @@ const Join: NextPage = () => {
 							</p>
 							<p className="auth-switch-helper">
 								{t(loginView ? 'Auth.New here' : 'Auth.Already registered')}{' '}
-								<button type="button" disabled={submitting} onClick={() => viewChangeHandler(!loginView)}>
+								<button type="button" disabled={authBusy} onClick={() => viewChangeHandler(!loginView)}>
 									{t(loginView ? 'Auth.Sign Up' : 'Auth.Log In')}
 								</button>
 							</p>
