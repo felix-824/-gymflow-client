@@ -187,6 +187,46 @@ async function ui() {
 	let holdQueryCleanup = false, releaseQueryCleanup;
 	const startLocations = [];
 	const googleStarts = [], onboardingRequests = [];
+	const starterEvents = [];
+	let formSubmits = 0, passwordCalls = 0;
+	document.addEventListener('submit', () => formSubmits++);
+	// Exercise the real starter, including its auth lock/logout/cache work. Only I/O is stubbed.
+	const starter = load('libs/auth/index.ts', {
+		'next/router': { __esModule: true, default: { replace: async () => { throw new Error('Unexpected local redirect'); } } },
+		'../../apollo/client': { initializeApollo: () => ({ clearStore: async () => { starterEvents.push('clearStore'); } }) },
+		'../../apollo/store': {
+			userVar: () => ({}), emptyUser: { _id: '' }, authReadyVar: () => {},
+			authErrorVar: () => {}, logoutInProgressVar: () => {},
+		},
+		'../enums/member.enum': { MemberType: { USER: 'USER' } },
+		'../../apollo/user/mutation': {
+			REFRESH_SESSION: require('graphql').parse('mutation{refreshSession{accessToken}}'),
+			LOGOUT_SESSION: require('graphql').parse('mutation{logoutSession}'),
+		},
+		'../../apollo/user/query': {},
+		'../../apollo/auth-policy': { isPublicQuery: () => false },
+		'../config': { getApiGraphqlUrl: () => 'http://localhost:3007/graphql' },
+	}, {
+		window: { location: { assign: value => {
+			started = value;
+			googleStarts.push(value);
+			startLocations.push(dom.window.location.href);
+			starterEvents.push('assign');
+		} } },
+		localStorage: dom.window.localStorage,
+		navigator: { locks: { request: async (name, action) => {
+			assert.equal(name, 'gymflow-auth-session');
+			starterEvents.push('lock');
+			return action();
+		} } },
+		fetch: async (url, options) => {
+			assert.equal(url, 'http://localhost:3007/graphql');
+			assert.equal(options.credentials, 'include');
+			assert.match(options.body, /logoutSession/);
+			starterEvents.push('logoutSession');
+			return { ok: true, json: async () => ({ data: { logoutSession: true } }) };
+		},
+	});
 	let started = '',
 		submitted;
 	const Page = load(
@@ -198,14 +238,10 @@ async function ui() {
 			'next-i18next/serverSideTranslations': { serverSideTranslations: async () => ({}) },
 			'../../libs/components/layout/LayoutBasic': { __esModule: true, default: (component) => component },
 			'../../libs/auth': {
-				beginGoogleLogin: async (value) => {
-					started = value;
-					googleStarts.push(value);
-					startLocations.push(dom.window.location.href);
-				},
+				beginGoogleLogin: starter.beginGoogleLogin,
 				completeGoogleLogin: async () => {},
-				logIn: async () => {},
-				signUp: async () => {},
+				logIn: async () => { passwordCalls++; },
+				signUp: async () => { passwordCalls++; },
 			},
 			'../../libs/auth/google': {
 				googleAccountRequest: async (action, input) => {
@@ -275,11 +311,14 @@ async function ui() {
 	let providers = [...document.querySelectorAll('.auth-provider')];
 	assert.equal(providers[0].disabled, false);
 	assert.equal(providers[1].disabled, true);
+	assert.equal(providers[0].type, 'button');
+	assert.equal(providers[0].form, null, 'Google must not belong to the password form');
 	assert.equal(document.querySelectorAll('form input').length, 2);
 	assert.equal(document.querySelector('.auth-provider-status').textContent, 'Naver sign-in — coming soon.');
 	flushSync(() => providers[0].click());
 	await new Promise((resolve) => setTimeout(resolve, 10));
 	assert.equal(new URL(started).pathname, '/auth/google');
+	assert.equal(new URL(started).origin, 'http://localhost:3007');
 	assert.equal(new URL(started).searchParams.get('referrer'), '/mypage?category=myProfile');
 	assert.equal(googleStarts.length, 1);
 	assert.equal(document.querySelector('.auth-mode-switch button').getAttribute('aria-pressed'), 'true');
@@ -290,7 +329,10 @@ async function ui() {
 	assert.equal(googleStarts.length, 2);
 	assert.equal(document.querySelectorAll('.auth-mode-switch button')[1].getAttribute('aria-pressed'), 'true');
 	assert.equal(new URL(googleStarts[1]).pathname, '/auth/google');
-	pass('Google starts the same backend OAuth flow from both Log In and Sign Up without switching tabs');
+	assert.equal(formSubmits, 0, 'Google clicks must never dispatch password form submit');
+	assert.equal(passwordCalls, 0, 'Google clicks must never call password login/signup');
+	assert.deepEqual(starterEvents, ['lock', 'logoutSession', 'clearStore', 'assign', 'lock', 'logoutSession', 'clearStore', 'assign']);
+	pass('rendered Google clicks from both tabs reach real starter/location.assign without submitting password forms');
 	pass('approved login fields remain; Google starts OAuth and only Naver is coming soon');
 	const requestsBeforeCallback = onboardingRequests.length;
 	await mount({ oauth: 'onboarding', referrer: '/' }, 'en', true);
