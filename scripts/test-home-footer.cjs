@@ -54,7 +54,7 @@ for (const width of [1440, 768, 390]) {
 			assert.equal(footer.borderTopStyle, 'solid', 'Closing ends at a visible Footer boundary');
 			assert.equal(footer.borderTopWidth, '1px');
 		}
-		assert.equal(color(window.getComputedStyle(document.querySelector('.home-footer-bottom')).borderTopColor), color('#2b303a'));
+		assert.equal(color(window.getComputedStyle(document.querySelector('.home-footer-bottom')).borderTopColor), color('#3b3c41'));
 		assert.deepEqual(shared.map((element) => snapshot(window, element)), before);
 		console.log('PASS ' + width + 'px: separate solid Home Footer, restrained boundary, retained copyright divider, unchanged shared variants');
 	} finally {
