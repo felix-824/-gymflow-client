@@ -26,27 +26,20 @@
 	*::after {
 		box-sizing: border-box;
 	}
-	&::before,
 	&::after {
 		content: '';
 		position: absolute;
 		z-index: -1;
 		pointer-events: none;
 	}
-	&::before {
-		inset: 0;
-		background: linear-gradient(90deg, #0d0f12 48%, rgba(13, 15, 18, 0.92) 70%, rgba(13, 15, 18, 0.66)),
-			linear-gradient(0deg, #0d0f12, transparent 80%),
-			url('/img/discovery/gyms-interior.webp') right center / auto 100% no-repeat;
-	}
 	&::after {
 		bottom: -294px;
 		left: -180px;
 		width: 1120px;
 		height: 360px;
-		border-top: 8px solid var(--footer-accent);
+		border-top: 3px solid var(--footer-accent);
 		border-radius: 50%;
-		background: linear-gradient(180deg, rgba(235, 103, 83, 0.12), transparent 35%);
+		opacity: 0.3;
 		transform: rotate(15deg);
 	}
 	::selection {
@@ -61,8 +54,8 @@
 	}
 	.home-footer-main {
 		display: grid;
-		grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.65fr) minmax(0, 0.55fr) minmax(0, 1.7fr);
-		gap: 40px;
+		grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.65fr) minmax(0, 0.6fr) minmax(0, 2fr);
+		gap: 36px;
 	}
 	.home-footer-brand {
 		min-width: 0;
@@ -164,7 +157,7 @@
 	}
 	.home-footer-connect {
 		min-width: 0;
-		padding-left: 40px;
+		padding-left: 32px;
 		border-left: 1px solid #3b3c41;
 	}
 	.home-footer-app {
@@ -339,10 +332,6 @@
 	}
 	@media (max-width: 767px) {
 		padding: 40px 20px calc(100px + env(safe-area-inset-bottom, 0px));
-		&::before {
-			background: linear-gradient(90deg, rgba(13, 15, 18, 0.98), rgba(13, 15, 18, 0.89)),
-				url('/img/discovery/gyms-interior.webp') right top / auto 65% no-repeat;
-		}
 		&::after {
 			bottom: -320px;
 			left: -380px;
