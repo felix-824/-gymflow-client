@@ -174,7 +174,9 @@ async function ui() {
 		]),
 	);
 	const i18n = require('i18next').createInstance();
-	await i18n.init({ lng: 'en', resources: { en: namespaces }, initImmediate: false });
+	const staleAuthUi = { ...namespaces['auth-ui'], 'Provider status': 'Google and Naver sign-in — coming soon.' };
+	for (const key of ['Complete title', 'Complete intro', 'Complete action']) delete staleAuthUi[key];
+	await i18n.init({ lng: 'en', resources: { en: { ...namespaces, 'auth-ui': staleAuthUi } }, initImmediate: false });
 	const translations = Object.fromEntries(Object.keys(namespaces).map((ns) => [ns, { t: i18n.getFixedT('en', ns) }]));
 	const router = { isReady: true, locale: 'en', query: {}, replace: async () => true, push: async () => true };
 	let started = '',
@@ -209,6 +211,10 @@ async function ui() {
 			'../../libs/config': { REACT_APP_API_URL: 'http://localhost:3007' },
 			'../../libs/auth-form': { accountAuthErrorMessage: () => 'Error', roleAuthDestination: () => '/' },
 			'../../apollo/store': { userVar: () => ({ _id: 'a'.repeat(24) }) },
+			...Object.fromEntries(['en', 'kr', 'ru'].map(locale => [
+				'../../public/locales/' + locale + '/auth-ui.json',
+				JSON.parse(fs.readFileSync(path.join(__dirname, '../public/locales', locale, 'auth-ui.json'), 'utf8')),
+			])),
 		},
 		{ window: dom.window },
 	);
@@ -231,7 +237,9 @@ async function ui() {
 	router.query = { oauth: 'onboarding' };
 	root = createRoot(document.getElementById('root'));
 	await render();
-	assert.equal(document.getElementById('auth-title').textContent, 'Finish your account');
+	assert.equal(document.getElementById('auth-title').textContent, 'Complete your GymFlow profile');
+	assert.equal(document.querySelector('.auth-form-heading p').textContent, 'Choose your nickname and add your phone number to finish setting up your account.');
+	assert.equal(document.querySelector('.auth-submit').textContent, 'Complete Sign Up');
 	assert.equal(document.querySelectorAll('form input').length, 2);
 	assert.ok(document.getElementById('auth-phone'));
 	assert.equal(document.querySelector('input[type=password]'), null);
@@ -245,16 +253,27 @@ async function ui() {
 	assert.equal(providers[1].disabled, true);
 	pass('Google completion reuses the form with nickname/phone only and localized collision recovery');
 	root.unmount();
-	dom.window.close();
 	for (const locale of ['en', 'kr', 'ru']) {
 		const data = JSON.parse(fs.readFileSync(path.join(__dirname, '../public/locales', locale, 'auth-ui.json'), 'utf8'));
 		assert.deepEqual(Object.keys(data).sort(), Object.keys(namespaces['auth-ui']).sort());
 		for (const value of Object.values(data)) assert.ok(value && !/\ufffd|\?{2,}/.test(value));
+		router.locale = locale;
+		root = createRoot(document.getElementById('root'));
+		await render();
+		assert.equal(document.getElementById('auth-title').textContent, data['Complete title']);
+		assert.equal(document.querySelector('.auth-form-heading p').textContent, data['Complete intro']);
+		assert.equal(document.querySelector('.auth-submit').textContent, data['Complete action']);
+		assert.equal(document.querySelector('.auth-provider-status').textContent, data['Provider status']);
+		providers = [...document.querySelectorAll('.auth-provider')];
+		assert.equal(providers[0].disabled, false);
+		assert.equal(providers[1].disabled, true);
+		root.unmount();
 	}
-	pass('EN/KR/RU provider and completion translations retain key parity and Unicode');
+	dom.window.close();
+	pass('EN/KR/RU completion copy renders despite stale namespace; Google active and Naver disabled');
 }
 (async () => {
-	await contracts();
+	if (!process.argv.includes('--copy')) await contracts();
 	await ui();
 	console.log(checks + ' Google frontend groups passed.');
 })().catch((error) => {

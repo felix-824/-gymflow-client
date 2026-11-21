@@ -13,11 +13,11 @@
 	"GOOGLE_PHONE_TAKEN": "이미 사용 중인 전화번호입니다. 기존 계정으로 로그인하거나 다른 번호를 입력하세요.",
 	"GOOGLE_FAILED": "Google 로그인을 완료하지 못했습니다. 다시 시도하세요.",
 	"GOOGLE_IDENTITY_LINKED": "이미 등록된 Google 계정입니다. Google 로그인을 다시 시작하세요.",
-	"Complete intro": "Google로 계속하려면 닉네임과 전화번호를 입력하세요.",
+	"Complete intro": "닉네임을 정하고 전화번호를 입력해 계정 설정을 완료하세요.",
 	"GOOGLE_INPUT": "닉네임 3~12자와 올바른 전화번호를 입력하세요.",
 	"GOOGLE_NICK_TAKEN": "이미 사용 중인 닉네임입니다. 다른 닉네임을 입력하세요.",
 	"Provider status": "Naver 로그인 — 준비 중입니다.",
-	"Complete title": "계정 설정 완료",
-	"Complete action": "계정 만들기",
+	"Complete title": "GymFlow 프로필을 완성하세요",
+	"Complete action": "가입 완료",
 	"GOOGLE_EXPIRED": "Google 로그인 시간이 만료되었습니다. 다시 시작하세요."
 }

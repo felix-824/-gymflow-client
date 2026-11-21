@@ -17,6 +17,9 @@ import { googleAccountRequest, googleCompletionError, googleCompletionRedirect }
 import { REACT_APP_API_URL } from '../../libs/config';
 import { accountAuthErrorMessage, roleAuthDestination } from '../../libs/auth-form';
 import { userVar } from '../../apollo/store';
+import enAuthUi from '../../public/locales/en/auth-ui.json';
+import krAuthUi from '../../public/locales/kr/auth-ui.json';
+import ruAuthUi from '../../public/locales/ru/auth-ui.json';
 
 export const getStaticProps = async ({ locale }: any) => ({
 	props: { ...(await serverSideTranslations(locale, ['common', 'auth-errors', 'auth-ui'])) },
@@ -27,6 +30,7 @@ const Join: NextPage = () => {
 	const { t } = useTranslation('common');
 	const { t: authErrorT } = useTranslation('auth-errors');
 	const { t: uiT } = useTranslation('auth-ui');
+	const completionCopy = router.locale === 'kr' ? krAuthUi : router.locale === 'ru' ? ruAuthUi : enAuthUi;
 	const [input, setInput] = useState({ nick: '', password: '', confirmPassword: '', phone: '' });
 	const [loginView, setLoginView] = useState(true);
 	const [googleOnboarding, setGoogleOnboarding] = useState(false);
@@ -198,8 +202,8 @@ const Join: NextPage = () => {
 								</Button>
 							</div>
 							<div className="auth-form-heading">
-								<h1 id="auth-title">{googleOnboarding ? uiT('Complete title') : t(loginView ? 'Auth.Welcome back' : 'Auth.Create Account')}</h1>
-								<p>{uiT(googleOnboarding ? 'Complete intro' : loginView ? 'Login intro' : 'Signup intro')}</p>
+								<h1 id="auth-title">{googleOnboarding ? completionCopy['Complete title'] : t(loginView ? 'Auth.Welcome back' : 'Auth.Create Account')}</h1>
+								<p>{googleOnboarding ? completionCopy['Complete intro'] : uiT(loginView ? 'Login intro' : 'Signup intro')}</p>
 							</div>
 							<form onSubmit={submitHandler} aria-busy={authBusy} aria-describedby={error ? 'auth-error' : undefined}>
 								<div className="auth-field">
@@ -261,7 +265,7 @@ const Join: NextPage = () => {
 									disabled={authBusy}
 									endIcon={submitting ? <CircularProgress size={18} color="inherit" /> : <ArrowForwardRoundedIcon />}
 								>
-									{googleOnboarding && !submitting ? uiT('Complete action') : t(submitting ? 'Auth.Submitting' : loginView ? 'Auth.Log In' : 'Auth.Create Account')}
+									{googleOnboarding && !submitting ? completionCopy['Complete action'] : t(submitting ? 'Auth.Submitting' : loginView ? 'Auth.Log In' : 'Auth.Create Account')}
 								</Button>
 							</form>
 							<div className="auth-provider-divider">
@@ -300,7 +304,7 @@ const Join: NextPage = () => {
 								</Button>
 							</div>
 							<p id="auth-provider-status" className="auth-provider-status">
-								{uiT('Provider status')}
+								{completionCopy['Provider status']}
 							</p>
 							<p className="auth-switch-helper">
 								{t(loginView ? 'Auth.New here' : 'Auth.Already registered')}{' '}
