@@ -149,7 +149,7 @@ const withLayoutBasic = (Component: any) => {
 				<Stack id={device === 'mobile' ? 'mobile-wrap' : 'pc-wrap'} className="auth-site-layout">
 					<Stack id="top" className="home-top-experience"><ProgramsHeader /></Stack>
 					<main className="auth-layout"><Component {...props} /></main>
-					<Stack id="footer" className="home-footer-shell"><Footer variant="home" /></Stack>
+					<Stack id="footer" className="home-footer-shell"><Footer /></Stack>
 				</Stack>
 			</ThemeProvider>;
 		}
@@ -162,7 +162,7 @@ const withLayoutBasic = (Component: any) => {
 					</Head>
 					<Stack id="pc-wrap" className={`trainer-schedule-layout${trainerReservations || trainerDashboard || trainerProfile || trainerPrograms || trainerProgramEditor ? ' trainer-reservations-layout' : ''}${trainerDashboard ? ' trainer-dashboard-layout' : ''}${trainerProfile ? ' trainer-profile-layout' : ''}${trainerPrograms ? ' trainer-programs-layout' : ''}${trainerProgramEditor ? ' trainer-program-editor-layout' : ''}${trainerGymAccess ? ' trainer-gym-access-layout' : ''}`}>
 						<Stack id="main" component="main"><Component {...props} /></Stack>
-						<Stack id="footer" component="footer"><Footer variant="programs" /></Stack>
+						<Stack id="footer" className="home-footer-shell"><Footer /></Stack>
 					</Stack>
 				</ThemeProvider>
 			);
@@ -191,8 +191,8 @@ const withLayoutBasic = (Component: any) => {
 						<Stack id={'main'} component="main">
 							<Component {...props} />
 						</Stack>
-						<Stack id={'footer'} component={'footer'}>
-							<Footer variant={compactTrainer || trainerDetail ? 'default' : 'programs'} />
+						<Stack id={'footer'} className="home-footer-shell">
+							<Footer />
 						</Stack>
 						{!communityDiscovery && !communityArticle && <ProgramsBottomNavigation />}
 					</Stack>
@@ -216,7 +216,7 @@ const withLayoutBasic = (Component: any) => {
 							<Component {...props} />
 						</Stack>
 
-						<Stack id={'footer'}>
+						<Stack id={'footer'} className="home-footer-shell">
 							<Footer />
 						</Stack>
 					</Stack>
@@ -254,7 +254,7 @@ const withLayoutBasic = (Component: any) => {
 							<Component {...props} />
 						</Stack>
 
-						<Stack id={'footer'}>
+						<Stack id={'footer'} className="home-footer-shell">
 							<Footer />
 						</Stack>
 					</Stack>

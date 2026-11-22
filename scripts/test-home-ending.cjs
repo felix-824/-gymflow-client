@@ -95,7 +95,7 @@ async function main() {
 					render(React.createElement(Footer, { variant }));
 					const hrefs = [...document.querySelectorAll('a')].map((a) => a.getAttribute('href'));
 					for (const href of ['/', '/program', '/gym', '/trainer', '/help', role === 'ADMIN' ? '/_admin' : '/mypage']) assert(hrefs.includes(href));
-					assert(hrefs.includes(variant === 'home' ? '/community?articleCategory=FREE' : '/community'));
+					assert(hrefs.includes('/community?articleCategory=FREE'));
 					assert(!document.querySelector('form,input'));
 					assert(document.body.textContent.includes('© GymFlow'));
 					assert([...document.querySelectorAll('nav')].every((nav) => nav.getAttribute('aria-label') || document.getElementById(nav.getAttribute('aria-labelledby'))));

@@ -162,7 +162,7 @@ function legacyNavigation() {
 			for (const variant of ['default', 'programs', 'home']) {
 				inspect(Footer, { variant }, (document) => {
 					assert.ok(document.querySelector('a[href="/help"]'));
-					assert.equal(Boolean(document.querySelector('a[href="/about"]')), !mobile && variant !== 'home');
+					assert(document.querySelector('a[href="/about"]'));
 					assert(document.querySelector('a[href="/program"]'));
 				});
 			}
@@ -204,7 +204,7 @@ function legacyNavigation() {
 		inspect(ProgramsHeader, {}, (document) => assert(document.querySelector('a[href="/help"]')));
 		inspect(Footer, {}, (document) => {
 			assert(document.querySelector('a[href="/help"]'));
-			assert(!document.querySelector('a[href="/about"]'));
+			assert(document.querySelector('a[href="/about"]'));
 		});
 		assert.equal(communityMemberHref(ownerId, 'USER', false, ownerId), '/mypage');
 		assert.equal(communityMemberHref(ownerId, 'USER', true, ownerId), '/mypage');

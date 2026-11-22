@@ -408,7 +408,7 @@ async function integration() {
 		const writes = () => requests.filter((request) => ['Login', 'Signup'].includes(request.operationName));
 		render();
 		assert.ok(document.querySelector('.auth-site-layout [data-test="shared-header"]'));
-		assert.equal(document.querySelector('[data-test="shared-footer"]').getAttribute('data-variant'), 'home');
+		assert(document.querySelector('.home-footer-shell [data-test="shared-footer"]'));
 		assert.ok(!document.querySelector('.auth-header, .auth-footer, [data-test="legacy-top"]'));
 		assert.equal(document.querySelectorAll('form').length, 1);
 		assert.ok(!document.body.textContent.includes('LOGIN MOBILE'));

@@ -32,8 +32,8 @@ const withLayoutBooking = (Component: any) => {
 					<Stack id="main" component="main">
 						<Component {...props} />
 					</Stack>
-					<Stack id="footer" component="footer">
-						<Footer variant="programs" />
+					<Stack id="footer" className="home-footer-shell">
+						<Footer />
 					</Stack>
 					<ProgramsBottomNavigation />
 				</Stack>

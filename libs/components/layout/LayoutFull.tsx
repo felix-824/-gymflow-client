@@ -61,7 +61,7 @@ const withLayoutFull = (Component: any) => {
 							<Component {...props} />
 						</Stack>
 
-						<Stack id={'footer'}>
+						<Stack id={'footer'} className="home-footer-shell">
 							<Footer />
 						</Stack>
 					</Stack>
@@ -83,7 +83,7 @@ const withLayoutFull = (Component: any) => {
 							<Component {...props} />
 						</Stack>
 
-						<Stack id={'footer'}>
+						<Stack id={'footer'} className="home-footer-shell">
 							<Footer />
 						</Stack>
 					</Stack>

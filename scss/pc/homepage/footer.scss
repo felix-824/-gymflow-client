@@ -7,7 +7,18 @@
 	background: #0d0f12;
 }
 
-.home-footer {
+// Page shells previously styled their legacy footer wrappers. Keep their visibility rules.
+#pc-wrap.program-discovery-layout #footer.home-footer-shell,
+#pc-wrap.trainer-schedule-layout #footer.home-footer-shell,
+#pc-wrap.trainer-discovery-layout #footer.home-footer-shell,
+#pc-wrap.program-detail-layout #footer.home-footer-shell,
+#mobile-wrap.program-detail-layout #footer.home-footer-shell {
+	padding: 0;
+	background: #0d0f12;
+	flex-shrink: 0;
+}
+
+#footer.home-footer-shell .home-footer {
 	--footer-accent: #eb6753;
 	box-sizing: border-box;
 	position: relative;

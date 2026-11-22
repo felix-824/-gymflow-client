@@ -110,7 +110,7 @@ async function main() {
 			]);
 			for (const section of page.querySelectorAll('section')) assert(doc.getElementById(section.getAttribute('aria-labelledby')));
 			assert(doc.querySelector('#pc-wrap.about-layout.program-discovery-layout'));
-			assert(doc.querySelector('[data-header="programs"]') && doc.querySelector('footer [data-footer="programs"]'));
+			assert(doc.querySelector('[data-header="programs"]') && doc.querySelector('.home-footer-shell [data-footer]'));
 			assert(doc.querySelector('[data-bottom-navigation]'));
 			assert(!doc.querySelector('.header-basic'));
 			const image = page.querySelector('img');
