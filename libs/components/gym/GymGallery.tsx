@@ -32,7 +32,7 @@ const GymGallery = ({ images, name }: { images: string[]; name: string }) => {
 	const reduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
 	const track = useRef<HTMLDivElement>(null);
 	const [active, setActive] = useState(0);
-	const photos = Array.isArray(images) ? images.slice(0, 5) : [];
+	const photos = Array.isArray(images) ? images.slice(0, 1) : [];
 	useEffect(() => {
 		setActive(0);
 	}, [mobile, images]);
@@ -83,7 +83,7 @@ const GymGallery = ({ images, name }: { images: string[]; name: string }) => {
 							</div>
 						)}
 					</div>
-					{photos.length > 0 && (
+					{photos.length > 1 && (
 						<div className="gym-gallery-controls">
 							<IconButton
 								aria-label={t('detail.previousPhoto')}
