@@ -541,6 +541,15 @@
 			grid-template-columns: repeat(3, minmax(0, 1fr));
 			gap: 24px;
 			min-width: 0;
+			.discovery-card-media {
+				aspect-ratio: 3 / 2;
+				flex-shrink: 0;
+				overflow: hidden;
+			}
+			.discovery-card-image {
+				position: absolute;
+				inset: 0;
+			}
 			@media (max-width: 1099px) {
 				grid-template-columns: repeat(2, minmax(0, 1fr));
 			}
