@@ -28,7 +28,16 @@
 		inset: 0;
 		z-index: -1;
 		pointer-events: none;
-		background: linear-gradient(90deg, rgba(18, 21, 29, 0.88), rgba(18, 21, 29, 0.62) 42%, transparent 76%);
+		background: linear-gradient(
+			90deg,
+			rgba(18, 21, 29, 0.96) 0%,
+			rgba(18, 21, 29, 0.94) 28%,
+			rgba(18, 21, 29, 0.88) 44%,
+			rgba(18, 21, 29, 0.72) 52%,
+			rgba(18, 21, 29, 0.42) 60%,
+			rgba(18, 21, 29, 0.14) 68%,
+			rgba(18, 21, 29, 0) 76%
+		);
 	}
 	.home-closing-image {
 		z-index: -2;
