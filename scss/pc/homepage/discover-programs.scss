@@ -15,7 +15,7 @@
 
 	.home-discover-inner {
 		width: 100%;
-		max-width: 1280px;
+		max-width: 1440px;
 		min-width: 0;
 		margin: 0 auto;
 	}
@@ -128,6 +128,13 @@
 			text-decoration: none;
 		}
 		a { margin-top: 4px; background: #eb6753; }
+	}
+
+	@media (min-width: 1280px) {
+		padding-right: 24px;
+		padding-left: 24px;
+
+		.home-discover-grid { gap: 16px; }
 	}
 
 	@media (max-width: 1023px) {

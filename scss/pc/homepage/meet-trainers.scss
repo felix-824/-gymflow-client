@@ -5,7 +5,7 @@
 	--trainer-muted: #737985;
 	width: 100%;
 	min-width: 0;
-	padding: 104px 32px 112px;
+	padding: 88px 32px;
 	overflow: hidden;
 	background: var(--trainer-dark);
 	color: var(--trainer-surface);
@@ -84,7 +84,7 @@
 		.home-trainer-photo {
 			display: block;
 			width: 100%;
-			aspect-ratio: 4 / 5;
+			aspect-ratio: 1 / 1;
 			overflow: hidden;
 			background: #e7e9ee;
 
