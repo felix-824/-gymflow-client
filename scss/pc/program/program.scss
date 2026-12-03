@@ -593,7 +593,18 @@
 		background: var(--program-dark);
 	}
 
-	@media (min-width: 1280px) {
+	@media (min-width: 1024px) {
+		#program-list-page > .container,
+		#program-list-page .discovery-search-section > .container {
+			max-width: 1048px;
+		}
+	}
+
+	@media (min-width: 1536px) {
+		#program-list-page > .container,
+		#program-list-page .discovery-search-section > .container {
+			max-width: 1440px;
+		}
 		#program-list-page > .container .program-page .main-config .list-config {
 			grid-template-columns: repeat(3, minmax(0, 1fr));
 		}
@@ -1004,6 +1015,7 @@
 		gap: 8px;
 		width: 100%;
 		max-width: 760px;
+		min-height: 56px;
 		margin-top: 8px;
 		.MuiTextField-root {
 			flex: 1;
@@ -1011,8 +1023,12 @@
 		}
 		.MuiButton-root {
 			min-width: 112px;
-			min-height: 56px;
+			height: 48px;
+			min-height: 48px;
 			border-radius: 8px;
+		}
+		.MuiOutlinedInput-notchedOutline {
+			top: -5px;
 		}
 	}
 
