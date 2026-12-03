@@ -356,9 +356,9 @@ const DefaultTop = () => {
 const Top = ({ variant = 'default' }: { router: NextRouter; variant?: 'default' | 'programs' }) => {
 	const router = useRouter();
 	const tabletViewport = useMediaQuery('(min-width:768px) and (max-width:1199px)');
-	const tabletHeader = tabletViewport && (router.pathname === '/program/detail' || router.pathname === '/trainer');
+	const sharedHeader = router.pathname === '/trainer' || (tabletViewport && router.pathname === '/program/detail');
 	if (variant === 'programs') return <ProgramsHeader />;
-	if (tabletHeader)
+	if (sharedHeader)
 		return (
 			<div className="programs-header-scope">
 				<ProgramsHeader />

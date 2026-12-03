@@ -394,7 +394,9 @@ async function main() {
 			if (!mobile) assert.equal(document.querySelector('.global-program-search-space').style.height, measuredLayerHeight + 'px');
 			await escape(input());
 			assert(!form());
-			pass((mobile ? 'mobile' : 'desktop') + ' legacy customer navbar retains destinations and opens shared search');
+			assert(document.querySelector('.programs-desktop-links a[href="/trainer"][aria-current="page"]'));
+			assert.equal(document.querySelectorAll('.programs-desktop-links [aria-current="page"]').length, 1);
+			pass((mobile ? 'mobile' : 'desktop') + ' Trainers reuses shared navigation, marks only Trainers active and opens shared search');
 		}
 		const layoutMocks = { ...mocks,
 			'next/head': { __esModule: true, default: () => null },
@@ -409,23 +411,29 @@ async function main() {
 		user = { _id: '', memberType: 'USER' };
 		for (const locale of ['en', 'kr', 'ru']) {
 			router.locale = locale;
-			for (const [route, layout] of [['/program/detail', fullLayout], ['/trainer', basicLayout], ['/', homeLayout], ['/program', basicLayout], ['/gym', basicLayout], ['/gym/detail', basicLayout], ['/trainer/detail', basicLayout]]) {
+			for (const [route, layout] of [['/program/detail', fullLayout], ['/trainer', basicLayout], ['/', homeLayout], ['/program', basicLayout], ['/gym', basicLayout], ['/gym/detail', basicLayout], ['/trainer/detail', basicLayout], ['/community', basicLayout]]) {
 				router.pathname = route;
-				router.query = {};
+				router.query = route === '/trainer/detail' ? { trainerId: '6b0dd06e610120d0da2bf81d' } : {};
 				const Wrapped = layout(content);
 				for (const width of [1440, 768, 390]) {
 					mobile = width === 390;
 					tablet = width === 768;
 					await render(React.createElement(Wrapped));
 					const affected = route === '/program/detail' || route === '/trainer';
-					assert.equal(Boolean(document.querySelector('.programs-header')), !affected || width !== 1440);
-					assert.equal(Boolean(document.querySelector('.programs-header-scope')), affected && width === 768);
+					assert.equal(Boolean(document.querySelector('.programs-header')), route !== '/program/detail' || width !== 1440);
+					assert.equal(Boolean(document.querySelector('.programs-header-scope')), route === '/trainer' ? width !== 390 : affected && width === 768);
+					const expectedActive = { '/': '/', '/program': '/program', '/gym': '/gym', '/gym/detail': '/gym', '/trainer': '/trainer', '/trainer/detail': '/trainer', '/community': '/community?articleCategory=FREE' }[route];
+					if (expectedActive) {
+						const activeLinks = document.querySelectorAll('.programs-desktop-links [aria-current="page"]');
+						assert.equal(activeLinks.length, 1, locale + ' ' + width + ' ' + route + ' has exactly one active section');
+						assert.equal(activeLinks[0].getAttribute('href'), expectedActive);
+					}
 					assert.equal(document.querySelectorAll('#responsive-route-content').length, 1);
 					if (affected && width !== 390) {
 						assert.equal(document.querySelector('#pc-wrap').className.includes('program-discovery-layout'), false);
 						assert(document.querySelector('[data-footer="default"]'), 'legacy body/footer composition is preserved');
 					}
-					if (width === 390 && route !== '/') assert.deepEqual(
+					if (width === 390 && route !== '/' && route !== '/community') assert.deepEqual(
 						[...document.querySelectorAll('.programs-bottom-navigation a')].map((link) => link.getAttribute('href')),
 						['/', '/program', '/trainer', '/community?articleCategory=FREE', '/mypage'],
 					);
@@ -448,7 +456,7 @@ async function main() {
 						mui: [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules].map((rule) => rule.cssText)).join('\n') });
 				}
 			}
-			pass(locale + ' actual route layouts retain 1440 desktop and 390 mobile behavior; only affected 768 headers reuse compact controls, localized Gyms, focus/dismiss and five mobile destinations');
+			pass(locale + ' actual route layouts keep one correct active section at 1440/768/390, including trainer detail queries; Trainers shares the existing header and compact menu focus/dismiss behavior');
 		}
 		mobile = false;
 		tablet = true;

@@ -238,7 +238,7 @@ async function defaultTopLocales() {
 		]),
 	);
 	const { JSDOM } = require('jsdom');
-	const dom = new JSDOM('<div id="header-root"></div>', { url: 'http://localhost/trainer' });
+	const dom = new JSDOM('<div id="header-root"></div>', { url: 'http://localhost/program/detail' });
 	Object.assign(global, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement,
 		DocumentFragment: dom.window.DocumentFragment, localStorage: dom.window.localStorage });
 	Object.defineProperty(global, 'navigator', { value: dom.window.navigator, configurable: true });
@@ -256,7 +256,7 @@ async function defaultTopLocales() {
 	await i18n.init({ resources, lng: 'en', fallbackLng: 'en', ns: ['common', 'gyms'], defaultNS: 'common', initImmediate: false });
 	let user = { _id: 'a'.repeat(24), memberType: 'USER', memberStatus: 'ACTIVE' }, mount = 0;
 	const navigations = [], logouts = [];
-	const router = { pathname: '/trainer', asPath: '/trainer?sort=createdAt', query: {}, locale: 'en', isReady: true,
+	const router = { pathname: '/program/detail', asPath: '/program/detail?id=retained', query: {}, locale: 'en', isReady: true,
 		push: async (href, as, options) => { navigations.push({ href, as, options }); router.locale = options.locale; return true; },
 	};
 	const link = React.forwardRef(function HeaderLink({ href, children, passHref, scroll, ...props }, ref) {
