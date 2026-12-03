@@ -33,6 +33,7 @@ const i18n = require('i18next').createInstance();
 i18n.init({ resources, lng: 'en', ns: ['common', 'member', 'detail-recovery'], defaultNS: 'common', initImmediate: false });
 let width = 1440, device = 'desktop', user = { _id: '', memberType: '', memberStatus: '' }, ready = true, authError = '', session = 'fixture-session';
 let mutationAction = async () => {}, refetchAction = async () => {}, responses = {}, queries = [], mutations = [], notices = [], replacements = [], refetches = [], checks = 0;
+let viewerRefreshes = 0, viewerRefreshAction = async () => {}, ownerRead = async () => ({}), authGeneration = 1;
 const router = { pathname: '/member', query: {}, locale: 'en', isReady: true, replace: async (value) => { replacements.push(value); }, push: async value => { replacements.push(value); } };
 const operations = new Proxy({}, { get: (_, name) => name });
 const mocks = {
@@ -43,13 +44,18 @@ const mocks = {
 	'next-i18next': { useTranslation: namespace => ({ t: i18n.getFixedT(router.locale, namespace ?? 'common'), i18n }) },
 	'next-i18next/serverSideTranslations': { serverSideTranslations: async (locale, namespaces) => ({ _nextI18Next: { initialI18nStore: { [locale]: Object.fromEntries(namespaces.map(namespace => [namespace, resources[locale][namespace]])) } } }) },
 	'@mui/material': { ...mui, useMediaQuery: () => width < 768 },
+	'../../follow-state': { refreshFollowViewer: async () => { viewerRefreshes++; return viewerRefreshAction(); } },
+	'../apollo/client': { initializeApollo: () => ({ query: options => ownerRead(options) }) },
+	'../apollo/store': { userVar: value => { if (value) user = value; return user; }, authReadyVar: () => ready, authErrorVar: () => authError },
+	'./auth': { getAuthSessionId: () => session, getAuthGeneration: () => authGeneration },
 	'@apollo/client': {
 		useReactiveVar: value => value === 'ready' ? ready : value === 'authError' ? authError : user,
 		useQuery: (operation, options) => {
+			const [, emitResult] = React.useReducer(value => value + 1, 0);
 			queries.push({ operation, options });
-			return { loading: false, refetch: async (variables) => { refetches.push({ operation, variables }); return refetchAction(operation, variables); }, ...responses[operation] };
+			return { loading: false, refetch: async (variables) => { refetches.push({ operation, variables }); const result = await refetchAction(operation, variables); emitResult(); return result; }, ...responses[operation] };
 		},
-		useMutation: operation => [async (variables) => { mutations.push({ operation, ...variables }); return mutationAction(operation, variables); }],
+		useMutation: operation => [async (variables) => { mutations.push({ operation, ...variables }); return mutationAction(operation, variables); }, { loading: false }],
 	},
 	'../../hooks/useDeviceDetect': { __esModule: true, default: () => device },
 	'../Top': { __esModule: true, default: ({ variant = 'default' }) => React.createElement('header', { 'data-header': variant }) },
@@ -116,6 +122,7 @@ function peopleReset() {
  user = { _id: id, memberType: 'USER', memberStatus: 'ACTIVE' };
  router.pathname = '/mypage'; router.query = { category: 'followers' };
  mutationAction = async () => {}; refetchAction = async () => {};
+ viewerRefreshes = 0; viewerRefreshAction = async () => {};
  responses.GET_MEMBER_FOLLOWERS = { data: { getMemberFollowers: { list: [{ _id: 'follower-relation', followingId: id, followerId: third, followerData: followerPerson, followingData: followingPerson, meFollowed: [], meLiked: [] }], metaCounter: [{ total: 6 }] } } };
  responses.GET_MEMBER_FOLLOWINGS = { data: { getMemberFollowings: { list: [{ _id: 'following-relation', followerId: id, followingId: other, followingData: followingPerson, followerData: followerPerson, meFollowed: [{ followingId: other, followerId: id, myFollowing: true }], meLiked: [] }], metaCounter: [{ total: 6 }] } } };
 }
@@ -161,9 +168,10 @@ async function localizationChecks() {
    assert.equal(mutations[0].variables.input,targetId);
    await act(async()=>finish()); assert.equal(refetches.at(-1).operation,operation);
    mutationAction=async()=>{throw new Error('PRIVATE_MUTATION_ERROR');};
-   await act(async()=>find().click()); assert(host.textContent.includes(copy['Member update error']));
+    await act(async()=>find().click()); assert(host.textContent.includes(copy['Follow state recovered']));
    mutationAction=async()=>{}; refetchAction=async()=>{throw new Error('PRIVATE_REFRESH_ERROR');};
-   await act(async()=>find().click()); assert(host.textContent.includes(copy['Saved refresh error']));
+    await act(async()=>find().click()); assert(host.textContent.includes(copy['Could not confirm follow state']));
+    assert(find().disabled); assert([...host.querySelectorAll('button')].some(button => button.textContent === copy['Refresh state']));
    assert(!host.textContent.includes('PRIVATE_'));
    pass(locale+' '+direction+': pending/single dispatch/failed mutation/saved-but-stale feedback, exact target and refetch');
   }
@@ -182,6 +190,124 @@ async function localizationChecks() {
  }
  await act(async()=>root.unmount()); host.remove(); router.locale='en';
 }
+async function contractChecks() {
+ const host = document.createElement('div'); document.body.appendChild(host); const root = createRoot(host);
+ const render = async (Component, props, key) => act(async () => root.render(React.createElement(Component, { key, ...props })));
+ const button = () => host.querySelector('.member-person-actions .MuiButton-root');
+ for (const viewerRole of ['USER', 'TRAINER']) for (const ownerRole of ['USER', 'TRAINER']) for (const direction of ['followers', 'followings']) {
+  peopleReset(); user.memberType = viewerRole; router.pathname = '/member'; router.query = { memberId: other, category: direction };
+  responses.GET_MEMBER.data.getMember = { ...member, _id: other, memberType: ownerRole };
+  const operation = direction === 'followers' ? 'GET_MEMBER_FOLLOWERS' : 'GET_MEMBER_FOLLOWINGS';
+  const field = direction === 'followers' ? 'getMemberFollowers' : 'getMemberFollowings';
+  const personField = direction === 'followers' ? 'followerData' : 'followingData';
+  const row = { _id: 'matrix-relation', [personField]: { ...followerPerson, memberType: ownerRole }, meFollowed: [{ followerId: other, followingId: third, myFollowing: true }], meLiked: [] };
+  responses[operation] = { data: { [field]: { list: [row], metaCounter: [{ total: 1 }] } } };
+  const key = viewerRole + ownerRole + direction;
+  await render(Page, {}, key);
+  assert.equal(button().getAttribute('aria-label'), 'Follow Follower Identity', 'owner relationship must not become viewer relationship');
+  assert.equal(queries.find(q => q.operation === operation).options.variables.input.search[direction === 'followers' ? 'followingId' : 'followerId'], other);
+  assert.equal(host.querySelector('.member-person-identity').getAttribute('href'), ownerRole === 'TRAINER' ? '/trainer/detail?trainerId=' + third : '/member?memberId=' + third);
+  await act(async () => button().click());
+  assert.equal(mutations.length, 1); assert.equal(mutations[0].operation, 'SUBSCRIBE'); assert.equal(mutations[0].variables.input, third);
+  assert(refetches.some(r => r.operation === operation)); assert(refetches.some(r => r.operation === 'GET_MEMBER')); assert(viewerRefreshes > 0);
+  row.meFollowed = [{ followerId: id, followingId: third, myFollowing: true }];
+  await render(Page, {}, key);
+  assert.equal(button().getAttribute('aria-label'), 'Unfollow Follower Identity');
+  await act(async () => button().click()); assert.equal(mutations.at(-1).operation, 'UNSUBSCRIBE'); assert.equal(mutations.at(-1).variables.input, third);
+  pass(viewerRole + ' viewer / ' + ownerRole + ' owner / ' + direction + ': exact owner, viewer perspective, routing, Follow/Unfollow, owner and viewer refresh');
+ }
+ for (const role of ['USER', 'TRAINER']) {
+  peopleReset(); user.memberType = role;
+  responses.GET_MEMBER_FOLLOWERS.data.getMemberFollowers.list[0].followerData = { ...followerPerson, _id: id, memberType: role };
+  await render(Followers, { memberId: other }, 'self-' + role);
+  assert(!button()); assert.equal(host.querySelector('.member-person-identity').getAttribute('href'), '/mypage?memberId=' + id);
+ }
+ pass('USER and TRAINER self rows retain own navigation without Follow/Unfollow');
+ for (const bad of ['', 'bad', undefined, ['a'.repeat(24)]]) {
+  peopleReset(); responses.GET_MEMBER_FOLLOWERS.data.getMemberFollowers.list[0].followerData = { ...followerPerson, _id: bad };
+  await render(Followers, { memberId: id }, 'bad-' + String(bad));
+  assert(!host.querySelector('.member-person-identity')); assert(!host.querySelector('.member-person-actions')); assert(host.textContent.includes('Member unavailable'));
+ }
+ pass('malformed or missing row IDs produce no identity route or mutation controls');
+ for (const initial of [false, true]) {
+  peopleReset(); let committed = initial;
+  const row = responses.GET_MEMBER_FOLLOWERS.data.getMemberFollowers.list[0];
+  row.meFollowed = initial ? [{ followerId: id, followingId: third, myFollowing: true }] : [];
+  mutationAction = async () => { committed = !initial; throw new Error('Response lost after commit'); };
+  refetchAction = async () => { row.meFollowed = committed ? [{ followerId: id, followingId: third, myFollowing: true }] : []; };
+  await render(Followers, { memberId: id }, 'uncertain-' + initial);
+  await act(async () => button().click());
+  assert.equal(mutations.length, 1); assert.equal(mutations[0].operation, initial ? 'UNSUBSCRIBE' : 'SUBSCRIBE');
+  assert.equal(button().getAttribute('aria-pressed'), String(!initial)); assert(!button().disabled); assert(host.textContent.includes('Follow state refreshed'));
+  assert.equal(viewerRefreshes, 1);
+ }
+ pass('lost subscribe and unsubscribe responses reconcile actual state with exactly one mutation and authoritative counter read');
+ peopleReset(); let failed = true;
+ const recoveryRow = responses.GET_MEMBER_FOLLOWERS.data.getMemberFollowers.list[0];
+ mutationAction = async () => { recoveryRow.meFollowed = [{ followerId: id, followingId: third, myFollowing: true }]; throw new Error('Uncertain commit'); };
+ refetchAction = async () => { if (failed) throw new Error('Read unavailable'); };
+ await render(Followers, { memberId: id }, 'blocked-recovery'); await act(async () => button().click());
+ assert(button().disabled); assert(host.querySelector('button[aria-label="Go to page 2"]').disabled); assert(host.querySelector('[role="alert"]'));
+ await act(async () => button().click()); assert.equal(mutations.length, 1);
+ failed = false; const recoveryButton = [...host.querySelectorAll('button')].find(b => b.textContent === 'Refresh state');
+ await act(async () => recoveryButton.click()); assert.equal(mutations.length, 1); assert(!button().disabled); assert.equal(button().getAttribute('aria-pressed'), 'true');
+ pass('failed reconciliation locks stale Follow/pagination; Refresh state performs reads only and unlocks recovered server state');
+ peopleReset(); let ownerFailure = true;
+ refetchAction = async () => { responses.GET_MEMBER_FOLLOWINGS.data.getMemberFollowings = { list: [], metaCounter: [] }; };
+ viewerRefreshAction = async () => { if (ownerFailure) throw new Error('Owner counter read unavailable'); };
+ await render(Followings, { memberId: id }, 'removed-recovery'); await act(async () => button().click());
+ assert.equal(host.querySelectorAll('.member-person-row').length, 0); assert(host.querySelector('[role="alert"]'));
+ ownerFailure = false; await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === 'Refresh state').click());
+ assert.equal(mutations.length, 1); assert(!host.querySelector('[role="alert"]')); assert(host.textContent.includes('No following'));
+ pass('recovery survives own Following row removal and safely clears with no ghost row or mutation replay');
+ peopleReset(); const heartRow = responses.GET_MEMBER_FOLLOWERS.data.getMemberFollowers.list[0]; heartRow.meLiked = [{ memberId: id, likeRefId: third, myFavorite: true }];
+ await render(Followers, { memberId: id }, 'heart-separate'); assert.equal(button().getAttribute('aria-pressed'), 'false');
+ await act(async () => host.querySelector('.member-person-actions .MuiIconButton-root').click());
+ assert.equal(mutations.length, 1); assert.equal(mutations[0].operation, 'LIKE_TARGET_MEMBER'); assert.equal(viewerRefreshes, 0);
+ pass('MEMBER Like does not supply Follow state or dispatch Follow and retains its existing refresh behavior');
+ const Profile = load('libs/components/mypage/MyProfile.tsx').default;
+ peopleReset(); user = { ...member, _id: id, memberType: 'USER', memberStatus: 'ACTIVE', memberPhone: 'fixture', memberFollowers: 2, memberFollowings: 3 };
+ await render(Profile, { userProfile: true }, 'user-profile-counts');
+ const links = [...host.querySelectorAll('.member-social-counts a')];
+ assert.deepEqual(links.map(a => a.getAttribute('href')), ['/mypage?category=followers', '/mypage?category=followings']);
+ assert.deepEqual(links.map(a => a.querySelector('strong').textContent), ['2', '3']);
+ assert(!queries.some(q => q.operation === 'GET_MEMBER')); assert(viewerRefreshes > 0);
+ const nameInput = host.querySelector('#user-profile-name');
+ await act(async () => { Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(nameInput, 'Unsaved local name'); nameInput.dispatchEvent(new Event('input', { bubbles: true })); });
+ user = { ...user, memberFollowers: 8, memberFollowings: 5 };
+ await render(Profile, { userProfile: true }, 'user-profile-counts');
+ assert.equal(host.querySelector('#user-profile-name').value, 'Unsaved local name');
+ assert.deepEqual([...host.querySelectorAll('.member-social-counts strong')].map(e => e.textContent), ['8', '5']);
+ pass('own USER actionable authoritative counts update without a detail View query or resetting an actual profile form draft');
+ peopleReset(); user = { ...member, _id: id, memberType: 'TRAINER', memberStatus: 'ACTIVE', memberPhone: 'fixture' };
+ await render(Profile, { trainerWorkspace: true }, 'trainer-workspace-path');
+ assert.equal(host.querySelector('.trainer-profile-public-link').getAttribute('href'), '/trainer/detail?trainerId=' + id);
+ for (const role of ['USER', 'TRAINER']) for (const direction of ['followers', 'followings']) {
+  peopleReset(); user.memberType = role; router.query = { category: direction };
+  await render(Account, { direction }, 'own-network-' + role + direction);
+  assert(host.querySelector('.member-people')); assert.equal(queries.at(-1).options.variables.input.search[direction === 'followers' ? 'followingId' : 'followerId'], id);
+ }
+ pass('own USER/TRAINER lists use the viewer ID; existing trainer workspace public-profile destination is preserved');
+ await act(async () => root.unmount()); host.remove();
+ const helper = load('libs/follow-state.ts').refreshFollowViewer;
+ peopleReset(); user = { ...member, _id: id, memberType: 'USER', memberStatus: 'ACTIVE', memberFullName: 'Retain current profile', memberFollowers: 2, memberFollowings: 3 };
+ ownerRead = async options => { assert.equal(options.query, 'GET_MY_MEMBER'); assert.equal(options.fetchPolicy, 'no-cache'); return { data: { getMyMember: { ...user, memberFullName: 'Must not replace profile', memberFollowers: 9, memberFollowings: 7 } } }; };
+ await helper(); assert.equal(user.memberFollowers, 9); assert.equal(user.memberFollowings, 7); assert.equal(user.memberFullName, 'Retain current profile');
+ ownerRead = async () => ({ data: { getMyMember: { ...user, _id: other } } }); await assert.rejects(helper()); assert.equal(user.memberFollowers, 9);
+ ownerRead = async () => ({ data: { getMyMember: { ...user, memberFollowers: -1 } } }); await assert.rejects(helper());
+ let finishOld; ownerRead = () => new Promise(resolve => { finishOld = resolve; }); const oldRead = helper();
+ ownerRead = async () => ({ data: { getMyMember: { ...user, memberFollowers: 11, memberFollowings: 4 } } }); await helper();
+ finishOld({ data: { getMyMember: { ...user, memberFollowers: 1, memberFollowings: 1 } } }); await oldRead; assert.equal(user.memberFollowers, 11);
+ let finishSession; ownerRead = () => new Promise(resolve => { finishSession = resolve; }); const sessionRead = helper(); session = 'new-session';
+ finishSession({ data: { getMyMember: { ...user, memberFollowers: 22 } } }); await assert.rejects(sessionRead); assert.equal(user.memberFollowers, 11);
+ pass('real counter helper uses only getMyMember, preserves profile fields, rejects bad receipts/session changes, and fences late stale responses');
+ const sass = require('sass');
+ for (const file of ['scss/pc/member/memberFollows.scss', 'scss/pc/trainer/detail.scss']) sass.compileString(fs.readFileSync(path.join(base, 'scss/variables.scss'), 'utf8') + '\n' + fs.readFileSync(path.join(base, file), 'utf8'), { logger: sass.Logger.silent });
+ assert(fs.readFileSync(path.join(base, 'scss/pc/member/memberFollows.scss'), 'utf8').includes('@media (max-width: 767px)'));
+ assert(fs.readFileSync(path.join(base, 'scss/pc/trainer/detail.scss'), 'utf8').includes('.trainer-social-link'));
+ pass('390px/desktop structural styles compile; social links retain focus rules and touch targets');
+}
+
 async function main() {
  for (width of [1440,1024,390]) for (const [Component, operation, key, identity] of [[Followers,'GET_MEMBER_FOLLOWERS','followingId','Follower Identity'],[Followings,'GET_MEMBER_FOLLOWINGS','followerId','Following Identity']]) {
   peopleReset(); const doc = documentOf(Component,{memberId:id});
@@ -211,7 +337,7 @@ async function main() {
  let Component=Followers, target=id;
  const view=async()=>act(async()=>root.render(React.createElement(Component,{memberId:target})));
  peopleReset(); await view();
- assert.equal(host.querySelector('.member-person-identity').getAttribute('href'),'/member?memberId='+third);
+  assert.equal(host.querySelector('.member-person-identity').getAttribute('href'),'/trainer/detail?trainerId='+third);
  let finish; mutationAction=()=>new Promise(resolve=>{finish=resolve;});
  const follow=host.querySelector('button[aria-label="Follow Follower Identity"]');
  await act(async()=>{follow.click();follow.click();});
@@ -222,8 +348,8 @@ async function main() {
  pass('row lock prevents duplicate Follow and disables pagination until authoritative refetch');
  mutationAction=async()=>{throw new Error('fixture rejection');};
  await act(async()=>host.querySelector('button[aria-label="Follow Follower Identity"]').click());
- assert(host.textContent.includes('couldn’t update')); assert(host.querySelector('button[aria-label="Follow Follower Identity"]')); assert.equal(refetches.length,1);
- pass('failed mutation keeps server Follow state and reports a row-local error');
+ assert(host.textContent.includes('Follow state refreshed')); assert(host.querySelector('button[aria-label="Follow Follower Identity"]')); assert.equal(refetches.length,2);
+ pass('uncertain mutation reconciles server Follow state without replay');
  mutationAction=async()=>{};
  await act(async()=>host.querySelector('button[aria-label="Like member: Follower Identity"]').click());
  assert.equal(mutations.at(-1).operation,'LIKE_TARGET_MEMBER'); assert.equal(mutations.at(-1).variables.input,third);
@@ -252,11 +378,12 @@ async function main() {
  responses.GET_MEMBER_FOLLOWERS.data.getMemberFollowers.list.push({_id:'second-row',followerData:followingPerson,meFollowed:[],meLiked:[]});
  await view(); let resolvePending; mutationAction=()=>new Promise(resolve=>{resolvePending=resolve;});
  await act(async()=>host.querySelector('button[aria-label="Follow Follower Identity"]').click());
- assert(host.querySelector('button[aria-label="Follow Follower Identity"]').disabled); assert(!host.querySelector('button[aria-label="Follow Following Identity"]').disabled);
+ assert(host.querySelector('button[aria-label="Follow Follower Identity"]').disabled); assert(host.querySelector('button[aria-label="Follow Following Identity"]').disabled);
+ assert(!host.querySelector('button[aria-label="Like member: Following Identity"]').disabled);
  refetchAction=async()=>{responses.GET_MEMBER_FOLLOWERS.data.getMemberFollowers.list.shift();};
  await act(async()=>resolvePending()); await view();
  assert(!host.querySelector('button[aria-label="Go to page 2"]').disabled);
- pass('pending is row-local and removed rows release pagination locks after refresh');
+ pass('Follow writes serialize while other-row Likes remain separate; removed rows release locks');
  for (const direction of ['followers','followings']) {
   peopleReset(); user._id=''; router.query={category:direction};
   await act(async()=>root.render(React.createElement(MyPage)));
@@ -291,6 +418,7 @@ async function main() {
  }
  pass('Public Member header/tabs unchanged for every category; Programs and Articles trees unchanged');
  await localizationChecks();
+ await contractChecks();
  console.log(checks+' follow-list validation groups passed.'); dom.window.close();
 }
 main().catch(error=>{console.error(error);dom.window.close();process.exitCode=1;});

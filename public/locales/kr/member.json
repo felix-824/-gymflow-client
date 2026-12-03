@@ -1,5 +1,9 @@
 {
 	"My Network": "내 네트워크",
+	"Checking follow state": "팔로우 상태 확인 중…",
+	"Could not confirm follow state": "최신 팔로우 상태를 확인하지 못했어요. 다른 작업 전에 상태를 새로고침해 주세요.",
+	"Follow state recovered": "팔로우 상태를 새로고침했어요.",
+	"Refresh state": "상태 새로고침",
 	"Programs": "프로그램",
 	"Articles": "게시글",
 	"Followers": "팔로워",

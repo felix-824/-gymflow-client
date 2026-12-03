@@ -30,6 +30,7 @@ import CheckCircleOutlineRoundedIcon from '@mui/icons-material/CheckCircleOutlin
 import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
 import DevicesOutlinedIcon from '@mui/icons-material/DevicesOutlined';
 import UserAccountNavigation from './UserAccountNavigation';
+import MemberSocialCounts from '../member/MemberSocialCounts';
 import { trainerApplicationRoute } from '../../trainer-application';
 import { useRouter } from 'next/router';
 import { adminWorkspaceLabels } from '../../admin-workspace-labels';
@@ -292,6 +293,7 @@ const MyProfile: NextPage<{
 					)}
 				</header>
 				{!adminProfile && <UserAccountNavigation active="Profile" />}
+				{userProfile && <MemberSocialCounts key={`social:${user._id}:${sessionIdentity}`} />}
 				<section className="user-profile-surface" aria-labelledby="user-profile-personal-title">
 					<div className="user-profile-section-heading">
 						<h2 id="user-profile-personal-title">

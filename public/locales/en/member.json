@@ -1,5 +1,9 @@
 {
 	"My Network": "My Network",
+	"Checking follow state": "Checking follow state…",
+	"Could not confirm follow state": "We couldn’t confirm the latest follow state. Refresh before trying another action.",
+	"Follow state recovered": "Follow state refreshed.",
+	"Refresh state": "Refresh state",
 	"Programs": "Programs",
 	"Articles": "Articles",
 	"Followers": "Followers",

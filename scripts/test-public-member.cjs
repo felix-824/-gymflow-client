@@ -43,6 +43,7 @@ const mocks = {
 	'next-i18next': { useTranslation: namespace => ({ t: i18n.getFixedT(router.locale, namespace ?? 'common'), i18n }) },
 	'next-i18next/serverSideTranslations': { serverSideTranslations: async (locale, namespaces) => ({ _nextI18Next: { initialI18nStore: { [locale]: Object.fromEntries(namespaces.map(namespace => [namespace, resources[locale][namespace]])) } } }) },
 	'@mui/material': { ...mui, useMediaQuery: () => width < 768 },
+	'../../follow-state': { refreshFollowViewer: async () => {} },
 	'@apollo/client': {
 		useReactiveVar: value => value === 'ready' ? ready : value === 'authError' ? authError : user,
 		useQuery: (operation, options) => {
@@ -54,7 +55,7 @@ const mocks = {
 	'../../hooks/useDeviceDetect': { __esModule: true, default: () => device },
 	'../Top': { __esModule: true, default: ({ variant = 'default' }) => React.createElement('header', { 'data-header': variant }) },
 	'../Footer': { __esModule: true, default: ({ variant = 'default' }) => React.createElement('div', { 'data-footer': variant }) },
-	'../program/ProgramsNavigation': { ProgramsBottomNavigation: () => React.createElement('nav', { 'data-bottom-navigation': true }) },
+	'../program/ProgramsNavigation': { ProgramsHeader: () => React.createElement('header', { 'data-programs-header': true }), ProgramsBottomNavigation: () => React.createElement('nav', { 'data-bottom-navigation': true }) },
 	'../../libs/components/layout/LayoutBasic': { __esModule: true, default: Component => Component },
 };
 function load(file, overrides = {}, cache = new Map()) {

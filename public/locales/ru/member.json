@@ -1,5 +1,9 @@
 {
 	"My Network": "Моя сеть",
+	"Checking follow state": "Проверяем подписку…",
+	"Could not confirm follow state": "Не удалось проверить состояние подписки. Обновите его перед следующим действием.",
+	"Follow state recovered": "Состояние подписки обновлено.",
+	"Refresh state": "Обновить состояние",
 	"Programs": "Программы",
 	"Articles": "Статьи",
 	"Followers": "Подписчики",

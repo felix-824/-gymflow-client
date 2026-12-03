@@ -115,3 +115,16 @@
 }
 #pc-wrap.public-member-layout .member-people { padding-top: 32px; .member-people-heading h2 { font-size: 26px; line-height: 1.3; } }
 @media (max-width: 767px) { #pc-wrap.public-member-layout .member-people { padding-top: 24px; .member-people-heading h2 { font-size: 23px; } } }
+
+#pc-wrap.people-account-layout,
+#pc-wrap.user-profile-layout {
+	.member-social-summary { margin-block: 16px 28px; font-family: var(--program-font); }
+	.member-social-counts {
+		display: flex; flex-wrap: wrap; gap: 12px 32px;
+		a { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; color: #545b69; font-size: 14px; text-decoration: none; }
+		strong { color: #17191f; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+		a:hover { color: #a53425; }
+		a:focus-visible, button:focus-visible { outline: 2px solid #a53425; outline-offset: 4px; }
+	}
+	.member-social-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; color: #a53425; font-size: 14px; line-height: 1.6; button { min-height: 44px; text-transform: none; } }
+}

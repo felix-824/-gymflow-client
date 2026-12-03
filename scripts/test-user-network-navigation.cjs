@@ -3,7 +3,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { execFileSync } = require('node:child_process');
 const ts = require('typescript');
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
@@ -30,7 +29,8 @@ const mocks = {
 	'next-i18next': { useTranslation: namespace => ({ t: i18n.getFixedT(router.locale, namespace), i18n }) },
 	'@apollo/client': { useReactiveVar: value => value === 'ready' ? ready : value === 'error' ? authError : viewer },
 	'../../../apollo/store': { userVar: 'viewer', authReadyVar: 'ready', authErrorVar: 'error' },
-	'../../auth': { updateUserInfo: () => { throw new Error('No auth transport in navigation QA'); } },
+	'../../auth': { getAuthSessionId: () => 'fixture', updateUserInfo: () => { throw new Error('No auth transport in navigation QA'); } },
+	'../member/MemberSocialCounts': { __esModule: true, default: () => React.createElement('nav', { 'data-social-counts': true }) },
 	'../member/MemberFollowers': { __esModule: true, default: () => React.createElement('section', { 'data-list': 'followers' }) },
 	'../member/MemberFollowings': { __esModule: true, default: () => React.createElement('section', { 'data-list': 'followings' }) },
 };
@@ -54,7 +54,6 @@ function documentOf(Component, props) {
 }
 const navigationFile = 'libs/components/mypage/UserAccountNavigation.tsx';
 const Navigation = load(navigationFile).default;
-const OriginalNavigation = load(navigationFile, execFileSync('git', ['show', 'HEAD:' + navigationFile], { cwd: base, encoding: 'utf8' })).default;
 const Account = load('libs/components/mypage/MemberFollowPage.tsx').default;
 const labels = { en: 'My Network', kr: '내 네트워크', ru: 'Моя сеть' };
 const pass = message => { checks++; console.log('PASS ' + message); };
@@ -75,12 +74,11 @@ for (const locale of ['en', 'kr', 'ru']) {
 		assert.equal(document.querySelectorAll('[aria-current="page"]').length, 1);
 		const expectedCategory = category === 'followings' ? 'followers' : category;
 		assert.equal(new URL(document.querySelector('[aria-current="page"]').href, 'https://gymflow.test').searchParams.get('category'), expectedCategory);
-		const originalDom = documentOf(OriginalNavigation, { active });
 		const existing = anchors.filter((_, index) => index !== 3);
-		assert.deepEqual(existing.map(anchor => anchor.getAttribute('href')), [...originalDom.window.document.querySelectorAll('nav a')].map(anchor => anchor.getAttribute('href')));
-		assert.deepEqual(existing.map(anchor => anchor.textContent), [...originalDom.window.document.querySelectorAll('nav a')].map(anchor => anchor.textContent));
+		assert.deepEqual(existing.map(anchor => anchor.getAttribute('href')), ['myBookings', 'myFavorites', 'myArticles', 'myProfile'].map(value => prefix + '/mypage?category=' + value));
+		assert.deepEqual(existing.map(anchor => anchor.querySelector('.user-profile-desktop-copy').textContent), [resources[locale].common['User profile']['My Bookings'], resources[locale].common['User profile'].Favorites, resources[locale].common['My articles'].Title, resources[locale].common['User profile'].Profile]);
 		assert(!anchors[3].hasAttribute('locale'));
-		originalDom.window.close(); dom.window.close();
+		dom.window.close();
 		pass(locale + ' ' + category + ': five ordered entries, both labels, active state, real Next locale href, four existing links unchanged');
 	}
 	for (const direction of ['followers', 'followings']) {
