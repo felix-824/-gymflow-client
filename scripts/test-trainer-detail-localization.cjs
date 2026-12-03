@@ -50,7 +50,7 @@ async function main() {
 	const forbiddenMutation = apollo.gql`mutation ForbiddenMutation{forbiddenMutation}`;
 	const mocks = {
 		'next/router': { useRouter: () => router },
-		'next/link': { __esModule: true, default: ({ href, passHref, children, ...props }) => React.createElement('a', { ...props, href }, children) },
+		'next/link': { __esModule: true, default: ({ href, passHref, children, ...props }) => React.createElement('a', { ...props, href: typeof href === 'string' ? href : href.pathname + '?' + new URLSearchParams(href.query) }, children) },
 		'next-i18next': { useTranslation: ns => ({ t: i18n.getFixedT(router.locale, ns), i18n }) },
 		'next-i18next/serverSideTranslations': { serverSideTranslations: async () => ({}) },
 		'../../libs/components/layout/LayoutBasic': { __esModule: true, default: Component => Component },
@@ -113,6 +113,10 @@ async function main() {
 				await waitFor(() => requests.some(request => request.name === 'GetPrograms') &&
 					!document.querySelector('[role="status"]') && (total === 0 ? document.querySelector('.no-data') : document.querySelector('.pagination > span')));
 				const section = document.querySelector('.trainer-detail-programs');
+				const social = [...document.querySelectorAll('.trainer-detail-stats a')];
+				assert.deepEqual(social.map(a => a.getAttribute('href')), ['followers', 'followings'].map(category => '/member?memberId=' + trainerId + '&category=' + category));
+				assert(social.every(a => a.getAttribute('aria-label') && a.tagName === 'A'));
+				assert.equal(document.querySelectorAll('.trainer-detail-stats > div').length, 4);
 				const pager = () => section.querySelector('nav');
 				const count = section.querySelector('.pagination > span');
 				assert.equal(section.querySelectorAll('.fixture-program-card').length, Math.min(9, total));

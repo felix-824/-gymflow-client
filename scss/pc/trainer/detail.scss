@@ -478,6 +478,18 @@
 			margin-top: 28px;
 			padding-top: 24px;
 			border-top: 1px solid #eceef1;
+			.trainer-social-link {
+				display: inline-flex;
+				align-items: center;
+				min-width: 44px;
+				min-height: 44px;
+				color: inherit;
+				text-decoration: underline;
+				text-decoration-color: #d2d6df;
+				text-underline-offset: 5px;
+				&:hover { color: #a53425; text-decoration-color: currentColor; }
+				&:focus-visible { outline: 2px solid #a53425; outline-offset: 4px; border-radius: 3px; }
+			}
 			dt {
 				color: #697180;
 				font-size: 12px;

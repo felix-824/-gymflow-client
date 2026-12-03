@@ -156,10 +156,10 @@ const TrainerRead = ({ trainerId }: { trainerId: string | null }) => {
 	const name = trainer.memberFullName?.trim() || trainer.memberNick;
 	const image = trainer.memberImage ? `${REACT_APP_API_URL}/${trainer.memberImage}` : '';
 	const stats = [
-		{ label: t('Trainer discovery.Programs'), value: trainer.memberPrograms },
-		{ label: t('Trainer discovery.Followers'), value: trainer.memberFollowers ?? 0 },
-		{ label: t('Trainer detail.Following'), value: trainer.memberFollowings ?? 0 },
-		{ label: t('Trainer detail.Profile views'), value: trainer.memberViews },
+		{ label: t('Trainer discovery.Programs'), value: trainer.memberPrograms, category: null },
+		{ label: t('Trainer discovery.Followers'), value: trainer.memberFollowers ?? 0, category: 'followers' },
+		{ label: t('Trainer detail.Following'), value: trainer.memberFollowings ?? 0, category: 'followings' },
+		{ label: t('Trainer detail.Profile views'), value: trainer.memberViews, category: null },
 	];
 
 	return (
@@ -194,10 +194,10 @@ const TrainerRead = ({ trainerId }: { trainerId: string | null }) => {
 							</Button>
 						)}
 						<dl className="trainer-detail-stats">
-							{stats.map(({ label, value }) => (
+							{stats.map(({ label, value, category }) => (
 								<div key={label}>
 									<dt>{label}</dt>
-									<dd>{formatterStr(value)}</dd>
+									<dd>{category ? <Link className="trainer-social-link" aria-label={`${label}: ${formatterStr(value)}`} href={{ pathname: '/member', query: { memberId: trainer._id, category } }}>{formatterStr(value)}</Link> : formatterStr(value)}</dd>
 								</div>
 							))}
 						</dl>
