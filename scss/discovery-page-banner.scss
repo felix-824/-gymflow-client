@@ -153,15 +153,3 @@
 		}
 	}
 }
-
-// Full bleed inside the existing Trainer page gutters; preserve the content's original padding.
-#pc-wrap.trainer-discovery-layout .trainer-list-page > .discovery-page-banner--trainers {
-	margin: -40px -32px 40px;
-	@media (min-width: 768px) and (max-width: 1199px) {
-		margin-top: -62px;
-		margin-bottom: 62px;
-	}
-	@media (max-width: 767px) {
-		margin: -24px -16px 24px;
-	}
-}

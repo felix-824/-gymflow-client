@@ -171,7 +171,7 @@ const TrainerList: NextPage = ({ initialInput }: any) => {
 	const pages = Math.ceil(total / searchFilter.limit);
 
 	return (
-		<Stack className={'trainer-list-page'} component={'section'} aria-labelledby={'trainer-discovery-title'}>
+		<>
 			<Head>
 				<link
 					rel="stylesheet"
@@ -179,160 +179,162 @@ const TrainerList: NextPage = ({ initialInput }: any) => {
 				/>
 			</Head>
 			<DiscoveryPageBanner variant="trainers" />
-			<Stack className={'trainer-discovery-container'}>
-				<header className={'trainer-discovery-intro'}>
-					<h1 id={'trainer-discovery-title'}>{t('Trainer discovery.Title')}</h1>
-					<p>{t('Trainer discovery.Intro')}</p>
-				</header>
-				<div className={'trainer-discovery-controls'}>
-					<form
-						className={'trainer-search'}
-						role={'search'}
-						onSubmit={(event) => {
-							event.preventDefault();
-							pushSearchFilter({ ...searchFilter, search: { ...searchFilter.search, text: searchText } });
-						}}
-					>
-						<div className={'trainer-search-input'}>
-							<SearchRoundedIcon aria-hidden={'true'} />
-							<input
-								type={'search'}
-								maxLength={100}
-								aria-label={t('Trainer discovery.Search placeholder')}
-								placeholder={t('Trainer discovery.Search placeholder')}
-								value={searchText}
-								onChange={(event) => {
-									const value = event.target.value;
-									setSearchText(value);
-									if (value === '' && searchFilter.search.text) {
-										pushSearchFilter({ ...searchFilter, search: { ...searchFilter.search, text: '' } });
-									}
-								}}
-							/>
-						</div>
-						<Button
-							type={'submit'}
-							className={'trainer-search-submit'}
-							aria-label={t('Trainer discovery.Search')}
-							disableElevation
-						>
-							<span className={'trainer-search-submit-label'}>{t('Trainer discovery.Search')}</span>
-							<SearchRoundedIcon className={'trainer-search-submit-icon'} aria-hidden={'true'} />
-						</Button>
-					</form>
-					<div className={'trainer-results-toolbar'}>
-						<p className={'trainer-results-count'}>
-							{initialLoading
-								? t('Trainer discovery.Loading')
-								: t(getTrainersError ? 'Trainer discovery.Previous results' : 'Trainer discovery.Count', { total })}
-						</p>
-						<div className={'trainer-sort'}>
-							<span id={'trainer-sort-label'}>{t('Trainer discovery.Sort by')}</span>
-							<Button
-								id={'trainer-sort-button'}
-								onClick={sortingClickHandler}
-								endIcon={<KeyboardArrowDownRoundedIcon />}
-								aria-haspopup={'menu'}
-								aria-expanded={sortingOpen}
-								aria-controls={sortingOpen ? 'trainer-sort-menu' : undefined}
-								aria-labelledby={'trainer-sort-label trainer-sort-button'}
-							>
-								{sortLabel}
-							</Button>
-							<Menu
-								id={'trainer-sort-menu'}
-								anchorEl={anchorEl}
-								open={sortingOpen}
-								onClose={sortingCloseHandler}
-								disableScrollLock
-								transitionDuration={reducedMotion ? 0 : { enter: 140, exit: 100 }}
-								MenuListProps={{ 'aria-labelledby': 'trainer-sort-button' }}
-								PaperProps={{ className: 'trainer-sort-paper' }}
-							>
-								{sortOptions.map((option) => (
-									<MenuItem
-										key={option.id}
-										id={option.id}
-										onClick={sortingHandler}
-										selected={selectedSort?.id === option.id}
-										disableRipple
-									>
-										{t(`Trainer discovery.${option.label}`)}
-									</MenuItem>
-								))}
-							</Menu>
-						</div>
-					</div>
-				</div>
-				<div className={'trainer-results-status'} role={'status'} aria-live={'polite'}>
-					{getTrainersLoading && !getTrainersError && trainersResult && t('Trainer discovery.Updating')}
-				</div>
-				{getTrainersError && (
-					<div className={'trainer-discovery-state trainer-discovery-error'} role={'alert'}>
-						<h2>{t('Trainer discovery.Error title')}</h2>
-						<p>{t(trainers.length ? 'Trainer discovery.Update error' : 'Trainer discovery.Error description')}</p>
-						<Button
-							onClick={() => {
-								void getTrainersRefetch({ input: searchFilter }).catch(() => undefined);
+			<Stack className={'trainer-list-page'} component={'section'} aria-labelledby={'trainer-discovery-title'}>
+				<Stack className={'trainer-discovery-container'}>
+					<header className={'trainer-discovery-intro'}>
+						<h1 id={'trainer-discovery-title'}>{t('Trainer discovery.Title')}</h1>
+						<p>{t('Trainer discovery.Intro')}</p>
+					</header>
+					<div className={'trainer-discovery-controls'}>
+						<form
+							className={'trainer-search'}
+							role={'search'}
+							onSubmit={(event) => {
+								event.preventDefault();
+								pushSearchFilter({ ...searchFilter, search: { ...searchFilter.search, text: searchText } });
 							}}
 						>
-							{t('Trainer discovery.Retry')}
-						</Button>
-					</div>
-				)}
-				<div className={'trainer-discovery-grid'} aria-busy={initialLoading || getTrainersLoading}>
-					{initialLoading
-						? Array.from({ length: 6 }, (_, index) => (
-								<div className={'trainer-discovery-skeleton'} key={index} aria-hidden={'true'}>
-									<Skeleton
-										variant={'rectangular'}
-										className={'trainer-skeleton-image'}
-										animation={reducedMotion ? false : 'wave'}
-									/>
-									<div>
-										<Skeleton width={'65%'} animation={reducedMotion ? false : 'wave'} />
-										<Skeleton animation={reducedMotion ? false : 'wave'} />
-										<Skeleton height={88} animation={reducedMotion ? false : 'wave'} />
-									</div>
-								</div>
-						  ))
-						: trainers.map((trainer: PublicMember) => (
-								<TrainerCard
-									trainer={trainer}
-									likeMemberHandler={likeMemberHandler}
-									followMemberHandler={followMemberHandler}
-									followPending={pendingFollows.has(trainer._id)}
-									key={trainer._id}
+							<div className={'trainer-search-input'}>
+								<SearchRoundedIcon aria-hidden={'true'} />
+								<input
+									type={'search'}
+									maxLength={100}
+									aria-label={t('Trainer discovery.Search placeholder')}
+									placeholder={t('Trainer discovery.Search placeholder')}
+									value={searchText}
+									onChange={(event) => {
+										const value = event.target.value;
+										setSearchText(value);
+										if (value === '' && searchFilter.search.text) {
+											pushSearchFilter({ ...searchFilter, search: { ...searchFilter.search, text: '' } });
+										}
+									}}
 								/>
-						  ))}
-				</div>
-				{!initialLoading && !getTrainersLoading && !getTrainersError && trainers.length === 0 && (
-					<div className={'trainer-discovery-state'}>
-						<PeopleOutlineRoundedIcon aria-hidden={'true'} />
-						<h2>{t('Trainer discovery.Empty title')}</h2>
-						<p>
-							{t(searchFilter.search.text ? 'Trainer discovery.Empty search' : 'Trainer discovery.Empty description')}
-						</p>
+							</div>
+							<Button
+								type={'submit'}
+								className={'trainer-search-submit'}
+								aria-label={t('Trainer discovery.Search')}
+								disableElevation
+							>
+								<span className={'trainer-search-submit-label'}>{t('Trainer discovery.Search')}</span>
+								<SearchRoundedIcon className={'trainer-search-submit-icon'} aria-hidden={'true'} />
+							</Button>
+						</form>
+						<div className={'trainer-results-toolbar'}>
+							<p className={'trainer-results-count'}>
+								{initialLoading
+									? t('Trainer discovery.Loading')
+									: t(getTrainersError ? 'Trainer discovery.Previous results' : 'Trainer discovery.Count', { total })}
+							</p>
+							<div className={'trainer-sort'}>
+								<span id={'trainer-sort-label'}>{t('Trainer discovery.Sort by')}</span>
+								<Button
+									id={'trainer-sort-button'}
+									onClick={sortingClickHandler}
+									endIcon={<KeyboardArrowDownRoundedIcon />}
+									aria-haspopup={'menu'}
+									aria-expanded={sortingOpen}
+									aria-controls={sortingOpen ? 'trainer-sort-menu' : undefined}
+									aria-labelledby={'trainer-sort-label trainer-sort-button'}
+								>
+									{sortLabel}
+								</Button>
+								<Menu
+									id={'trainer-sort-menu'}
+									anchorEl={anchorEl}
+									open={sortingOpen}
+									onClose={sortingCloseHandler}
+									disableScrollLock
+									transitionDuration={reducedMotion ? 0 : { enter: 140, exit: 100 }}
+									MenuListProps={{ 'aria-labelledby': 'trainer-sort-button' }}
+									PaperProps={{ className: 'trainer-sort-paper' }}
+								>
+									{sortOptions.map((option) => (
+										<MenuItem
+											key={option.id}
+											id={option.id}
+											onClick={sortingHandler}
+											selected={selectedSort?.id === option.id}
+											disableRipple
+										>
+											{t(`Trainer discovery.${option.label}`)}
+										</MenuItem>
+									))}
+								</Menu>
+							</div>
+						</div>
 					</div>
-				)}
-				{trainers.length > 0 && pages > 1 && (
-					<Pagination
-						className={'trainer-discovery-pagination'}
-						aria-label={t('Trainer discovery.Pagination')}
-						page={currentPage}
-						count={pages}
-						onChange={paginationChangeHandler}
-						siblingCount={compact ? 0 : 1}
-						boundaryCount={1}
-						getItemAriaLabel={(type, page, selected) =>
-							type === 'page'
-								? t(selected ? 'Trainer discovery.Current page' : 'Trainer discovery.Go to page', { page })
-								: t(type === 'previous' ? 'Trainer discovery.Previous' : 'Trainer discovery.Next')
-						}
-					/>
-				)}
+					<div className={'trainer-results-status'} role={'status'} aria-live={'polite'}>
+						{getTrainersLoading && !getTrainersError && trainersResult && t('Trainer discovery.Updating')}
+					</div>
+					{getTrainersError && (
+						<div className={'trainer-discovery-state trainer-discovery-error'} role={'alert'}>
+							<h2>{t('Trainer discovery.Error title')}</h2>
+							<p>{t(trainers.length ? 'Trainer discovery.Update error' : 'Trainer discovery.Error description')}</p>
+							<Button
+								onClick={() => {
+									void getTrainersRefetch({ input: searchFilter }).catch(() => undefined);
+								}}
+							>
+								{t('Trainer discovery.Retry')}
+							</Button>
+						</div>
+					)}
+					<div className={'trainer-discovery-grid'} aria-busy={initialLoading || getTrainersLoading}>
+						{initialLoading
+							? Array.from({ length: 6 }, (_, index) => (
+									<div className={'trainer-discovery-skeleton'} key={index} aria-hidden={'true'}>
+										<Skeleton
+											variant={'rectangular'}
+											className={'trainer-skeleton-image'}
+											animation={reducedMotion ? false : 'wave'}
+										/>
+										<div>
+											<Skeleton width={'65%'} animation={reducedMotion ? false : 'wave'} />
+											<Skeleton animation={reducedMotion ? false : 'wave'} />
+											<Skeleton height={88} animation={reducedMotion ? false : 'wave'} />
+										</div>
+									</div>
+							  ))
+							: trainers.map((trainer: PublicMember) => (
+									<TrainerCard
+										trainer={trainer}
+										likeMemberHandler={likeMemberHandler}
+										followMemberHandler={followMemberHandler}
+										followPending={pendingFollows.has(trainer._id)}
+										key={trainer._id}
+									/>
+							  ))}
+					</div>
+					{!initialLoading && !getTrainersLoading && !getTrainersError && trainers.length === 0 && (
+						<div className={'trainer-discovery-state'}>
+							<PeopleOutlineRoundedIcon aria-hidden={'true'} />
+							<h2>{t('Trainer discovery.Empty title')}</h2>
+							<p>
+								{t(searchFilter.search.text ? 'Trainer discovery.Empty search' : 'Trainer discovery.Empty description')}
+							</p>
+						</div>
+					)}
+					{trainers.length > 0 && pages > 1 && (
+						<Pagination
+							className={'trainer-discovery-pagination'}
+							aria-label={t('Trainer discovery.Pagination')}
+							page={currentPage}
+							count={pages}
+							onChange={paginationChangeHandler}
+							siblingCount={compact ? 0 : 1}
+							boundaryCount={1}
+							getItemAriaLabel={(type, page, selected) =>
+								type === 'page'
+									? t(selected ? 'Trainer discovery.Current page' : 'Trainer discovery.Go to page', { page })
+									: t(type === 'previous' ? 'Trainer discovery.Previous' : 'Trainer discovery.Next')
+							}
+						/>
+					)}
+				</Stack>
 			</Stack>
-		</Stack>
+		</>
 	);
 };
 

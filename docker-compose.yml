@@ -1,0 +1,26 @@
+services:
+  gymflow-next:
+    container_name: gymflow-next
+    restart: always
+    image: node:22.13.0
+
+    ports:
+      - "4000:3000"
+
+    environment:
+      PORT: "3000"
+      NEXT_PUBLIC_ALLOW_LOCAL_PRODUCTION_HTTP: "true"
+
+    volumes:
+      - ./:/usr/src/gymflow-next
+
+    working_dir: /usr/src/gymflow-next
+
+    networks:
+      - client-network
+
+    command: bash -c "yarn && yarn build && yarn start"
+
+networks:
+  client-network:
+    driver: bridge
