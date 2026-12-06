@@ -5,14 +5,11 @@ function apiUrl(name: string, value: string | undefined, developmentUrl: string)
 	if (process.env.NODE_ENV !== 'production') return value || developmentUrl;
 	
 	if (allowLocalProductionHttp && value) {
-	const parsed = new URL(value);
+        const parsed = new URL(value);
 
-	if (
-		['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname) &&
-		['http:', 'ws:'].includes(parsed.protocol)
-	) {
-		return value;
-	}
+        if (['http:', 'ws:'].includes(parsed.protocol)) {
+                return value;
+        }
 }
 	
 	if (!value || value === 'undefined') throw new Error(`${name} is required in production`);

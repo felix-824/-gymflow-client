@@ -60,4 +60,20 @@ check('development retains local defaults and explicitly configured fixture endp
 	env.REACT_APP_API_GRAPHQL_URL = 'http://127.0.0.1:45678/graphql';
 	assert.equal(config.getApiGraphqlUrl(), env.REACT_APP_API_GRAPHQL_URL);
 });
+
+check('temporary production HTTP flag allows a VPS IPv4 API endpoint', () => {
+        const config = load({
+                ...production,
+                NEXT_PUBLIC_ALLOW_LOCAL_PRODUCTION_HTTP: 'true',
+                REACT_APP_API_URL: 'http://189.31.40.217:4001',
+                REACT_APP_API_GRAPHQL_URL: 'http://189.31.40.217:4001/graphql',
+        });
+
+        assert.equal(config.REACT_APP_API_URL, 'http://189.31.40.217:4001');
+        assert.equal(
+                config.getApiGraphqlUrl(),
+                'http://189.31.40.217:4001/graphql'
+        );
+});
+
 console.log(checks + ' production configuration checks passed.');
